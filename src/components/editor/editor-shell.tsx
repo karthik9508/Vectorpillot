@@ -1,0 +1,194 @@
+"use client";
+
+import { useEffect } from "react";
+import { saveCurrentDocument } from "@/lib/documents/actions";
+import { useEditorStore } from "@/lib/editor/store";
+import { useUiStore } from "@/lib/ui/store";
+import { AiAgentDialog } from "./ai-agent-dialog";
+import { BulkCodesDialog } from "./bulk-codes-dialog";
+import { Canvas } from "./canvas";
+import { DocumentsDialog } from "./documents-dialog";
+import { Inspector } from "./inspector";
+import { PageSetupDialog } from "./page-setup-dialog";
+import { StatusBar } from "./status-bar";
+import { Toaster } from "./toaster";
+import { ToolRail } from "./tool-rail";
+import { Toolbar } from "./toolbar";
+
+export function EditorShell() {
+  useEditorShortcuts();
+  useUnsavedWarning();
+
+  return (
+    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-[#0b0d11] text-zinc-200">
+      <Toolbar />
+      <div className="flex min-h-0 flex-1">
+        <ToolRail />
+        <main className="relative min-w-0 flex-1">
+          <Canvas />
+        </main>
+        <Inspector />
+      </div>
+      <StatusBar />
+      <DocumentsDialog />
+      <PageSetupDialog />
+      <BulkCodesDialog />
+      <AiAgentDialog />
+      <Toaster />
+    </div>
+  );
+}
+
+/** Warns before closing the tab when the design has unsaved edits. */
+function useUnsavedWarning() {
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      const state = useEditorStore.getState();
+      if (state.shapes.length > 0 && state.revision !== state.savedRevision) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, []);
+}
+
+function useEditorShortcuts() {
+  useEffect(() => {
+    const isEditable = (target: EventTarget | null) =>
+      target instanceof HTMLElement &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
+        target.isContentEditable);
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      const mod = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+
+      if (mod && key === "s") {
+        event.preventDefault();
+        void saveCurrentDocument();
+        return;
+      }
+
+      if (mod && key === "o") {
+        event.preventDefault();
+        useUiStore.getState().openDocuments();
+        return;
+      }
+
+      if (isEditable(event.target)) return;
+
+      const state = useEditorStore.getState();
+
+      if (mod && key === "z") {
+        event.preventDefault();
+        if (event.shiftKey) state.redo();
+        else state.undo();
+        return;
+      }
+
+      if (mod && key === "y") {
+        event.preventDefault();
+        state.redo();
+        return;
+      }
+
+      if (mod && key === "g") {
+        event.preventDefault();
+        if (event.shiftKey) state.ungroupSelected();
+        else state.groupSelected();
+        return;
+      }
+
+      if (mod) return;
+
+      switch (key) {
+        case "v":
+          state.setTool("select");
+          break;
+        case "h":
+          state.setTool("hand");
+          break;
+        case "r":
+          state.setTool("rect");
+          break;
+        case "o":
+          state.setTool("ellipse");
+          break;
+        case "l":
+          state.setTool("line");
+          break;
+        case "y":
+          state.setTool("polygon");
+          break;
+        case "s":
+          state.setTool("star");
+          break;
+        case "t":
+          state.setTool("text");
+          break;
+        case "p":
+          state.setTool("pen");
+          break;
+        case "n":
+          state.setTool("pencil");
+          break;
+        case "b":
+          state.setTool("barcode");
+          break;
+        case "q":
+          state.setTool("qr");
+          break;
+        case "delete":
+        case "backspace":
+          if (state.selectedIds.length > 0) {
+            event.preventDefault();
+            state.deleteSelected();
+          }
+          break;
+        case "escape":
+          if (state.tool !== "select") state.setTool("select");
+          else state.selectShape(null);
+          break;
+        case "0":
+          event.preventDefault();
+          state.fitView();
+          break;
+        case "1":
+          event.preventDefault();
+          state.actualSize();
+          break;
+        case "+":
+        case "=":
+          state.zoomIn();
+          break;
+        case "-":
+          state.zoomOut();
+          break;
+        case "arrowleft":
+          event.preventDefault();
+          state.nudgeSelected(event.shiftKey ? -10 : -1, 0);
+          break;
+        case "arrowright":
+          event.preventDefault();
+          state.nudgeSelected(event.shiftKey ? 10 : 1, 0);
+          break;
+        case "arrowup":
+          event.preventDefault();
+          state.nudgeSelected(0, event.shiftKey ? -10 : -1);
+          break;
+        case "arrowdown":
+          event.preventDefault();
+          state.nudgeSelected(0, event.shiftKey ? 10 : 1);
+          break;
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+}

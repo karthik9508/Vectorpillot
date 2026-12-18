@@ -24,6 +24,9 @@
 .DS_Store
 *.pem
 
+# local document storage (stage 2)
+/.data/
+
 # debug
 npm-debug.log*
 yarn-debug.log*

@@ -1,0 +1,700 @@
+/**
+ * Action validation and colour helpers for the AI design agent.
+ *
+ * Model output and local plans both pass through these sanitizers before the
+ * editor sees an action, so only known operations and bounded values can ever
+ * reach the deterministic executor.
+ */
+
+import type { AlignMode, DistributeAxis } from "@/lib/editor/arrange";
+import {
+  isBarcodeFormat,
+  isQrErrorCorrection,
+  isQrModuleShape,
+} from "@/lib/editor/codes";
+import { MAX_PAGE_SIZE, MIN_PAGE_SIZE } from "@/lib/editor/page-presets";
+import { TEXT_FONT_OPTIONS } from "@/lib/editor/text";
+import type {
+  FontSlant,
+  ShapeType,
+  TextAlign,
+} from "@/lib/editor/types";
+import {
+  MAX_AGENT_TASKS,
+  type AgentAction,
+  type AgentPatch,
+  type AgentPlan,
+  type AgentPlanSource,
+  type AgentTarget,
+  type AgentTask,
+} from "./types";
+
+export const MAX_COORDINATE = 1_000_000;
+export const MAX_TEXT_LENGTH = 2000;
+export const MAX_DATA_LENGTH = 4000;
+
+/** Friendly named colours accepted in prompts and model output. */
+export const COLOR_NAMES: Record<string, string> = {
+  coral: "#ff6b57",
+  red: "#ef4444",
+  crimson: "#dc2626",
+  orange: "#f97316",
+  amber: "#f59e0b",
+  yellow: "#eab308",
+  lime: "#84cc16",
+  green: "#22c55e",
+  emerald: "#10b981",
+  teal: "#14b8a6",
+  cyan: "#06b6d4",
+  sky: "#0ea5e9",
+  blue: "#3b82f6",
+  indigo: "#6366f1",
+  violet: "#8b5cf6",
+  purple: "#a855f7",
+  fuchsia: "#d946ef",
+  pink: "#ec4899",
+  rose: "#f43f5e",
+  white: "#ffffff",
+  black: "#000000",
+  gray: "#6b7280",
+  grey: "#6b7280",
+  slate: "#64748b",
+  navy: "#1e3a8a",
+  gold: "#d4af37",
+  cream: "#fef3c7",
+  mint: "#6ee7b7",
+  charcoal: "#1f2937",
+  ivory: "#fffbeb",
+};
+
+const SHAPE_TYPES: ShapeType[] = [
+  "rect",
+  "ellipse",
+  "line",
+  "path",
+  "image",
+  "text",
+  "barcode",
+  "qr",
+];
+
+const ALIGN_MODES: AlignMode[] = [
+  "left",
+  "hcenter",
+  "right",
+  "top",
+  "vcenter",
+  "bottom",
+];
+
+const TEXT_ALIGNS: TextAlign[] = ["left", "center", "right"];
+const FONT_SLANT: FontSlant[] = ["normal", "italic"];
+
+export function normalizeHexColor(input: string): string | null {
+  const trimmed = input.trim().replace(/^#/, "");
+  if (/^[0-9a-f]{3}$/i.test(trimmed)) {
+    const expanded = trimmed
+      .split("")
+      .map((char) => char + char)
+      .join("");
+    return `#${expanded.toLowerCase()}`;
+  }
+  if (/^[0-9a-f]{6}$/i.test(trimmed)) return `#${trimmed.toLowerCase()}`;
+  return null;
+}
+
+/** Parses a hex or named colour into a normalized value. */
+export function parseColor(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const trimmed = input.trim().toLowerCase();
+  if (!trimmed) return null;
+  if (trimmed === "transparent" || trimmed === "none") return "transparent";
+  if (trimmed.startsWith("#")) return normalizeHexColor(trimmed);
+  return COLOR_NAMES[trimmed] ?? null;
+}
+
+/** Finds the first hex or named colour in free-form text. */
+export function findColorInText(
+  text: string,
+): { color: string; word: string } | null {
+  const hex = /#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/i.exec(text);
+  if (hex) {
+    const color = normalizeHexColor(hex[0]);
+    if (color) return { color, word: hex[0] };
+  }
+
+  let best: { index: number; color: string; word: string } | null = null;
+  for (const [name, color] of Object.entries(COLOR_NAMES)) {
+    const match = new RegExp(`\\b${name}\\b`, "i").exec(text);
+    if (!match) continue;
+    if (!best || match.index < best.index) {
+      best = { index: match.index, color, word: name };
+    }
+  }
+  return best ? { color: best.color, word: best.word } : null;
+}
+
+/** Rough relative luminance, used to pick readable text on a page colour. */
+export function isDarkColor(hex: string): boolean {
+  const normalized = normalizeHexColor(hex);
+  if (!normalized) return true;
+  const r = parseInt(normalized.slice(1, 3), 16) / 255;
+  const g = parseInt(normalized.slice(3, 5), 16) / 255;
+  const b = parseInt(normalized.slice(5, 7), 16) / 255;
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance < 0.5;
+}
+
+export function normalizeFontFamily(value: string): string | null {
+  const lower = value.trim().toLowerCase();
+  if (!lower) return null;
+  if (lower === "sans" || lower === "sans-serif" || lower === "inter") {
+    return TEXT_FONT_OPTIONS[0].stack;
+  }
+  if (lower === "serif" || lower === "georgia" || lower === "times") {
+    return TEXT_FONT_OPTIONS[1].stack;
+  }
+  if (
+    lower === "mono" ||
+    lower === "monospace" ||
+    lower === "code" ||
+    lower === "courier"
+  ) {
+    return TEXT_FONT_OPTIONS[2].stack;
+  }
+  return TEXT_FONT_OPTIONS.find((option) => option.stack === value.trim())
+    ?.stack ?? null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+function finiteNumber(
+  value: unknown,
+  min: number,
+  max: number,
+): number | undefined {
+  let numeric: number;
+  if (typeof value === "number") numeric = value;
+  else if (
+    typeof value === "string" &&
+    /^-?\d+(?:\.\d+)?$/.test(value.trim())
+  ) {
+    numeric = Number(value);
+  } else return undefined;
+
+  if (!Number.isFinite(numeric)) return undefined;
+  return clamp(numeric, min, max);
+}
+
+function trimmedString(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, max) : undefined;
+}
+
+function valueString(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  return value.slice(0, max);
+}
+
+function sanitizeTarget(raw: unknown): AgentTarget | undefined {
+  const record = asRecord(raw);
+  if (!record) return undefined;
+
+  if (record.kind === "selection") return { kind: "selection" };
+  if (record.kind === "last") return { kind: "last" };
+  if (record.kind === "all") return { kind: "all" };
+  if (record.kind === "created") return { kind: "created" };
+
+  if (record.kind === "name") {
+    const value = trimmedString(record.value, 120);
+    return value ? { kind: "name", value } : undefined;
+  }
+
+  if (record.kind === "type") {
+    if (
+      typeof record.value === "string" &&
+      (SHAPE_TYPES as string[]).includes(record.value)
+    ) {
+      return { kind: "type", value: record.value as ShapeType };
+    }
+  }
+
+  return undefined;
+}
+
+function sanitizePatch(raw: unknown): AgentPatch | null {
+  const record = asRecord(raw);
+  if (!record) return null;
+  const patch: AgentPatch = {};
+
+  const name = trimmedString(record.name, 120);
+  if (name) patch.name = name;
+
+  if (record.fill !== undefined) {
+    const color = parseColor(record.fill);
+    if (color) patch.fill = color;
+  }
+  if (record.stroke !== undefined) {
+    const color = parseColor(record.stroke);
+    if (color) patch.stroke = color;
+  }
+  if (record.background !== undefined) {
+    const color = parseColor(record.background);
+    if (color && color !== "transparent") patch.background = color;
+  }
+
+  const strokeWidth = finiteNumber(record.strokeWidth, 0, 1000);
+  if (strokeWidth !== undefined) patch.strokeWidth = strokeWidth;
+
+  const opacity = finiteNumber(record.opacity, 0, 1);
+  if (opacity !== undefined) patch.opacity = opacity;
+
+  if (typeof record.visible === "boolean") patch.visible = record.visible;
+
+  const radius = finiteNumber(record.radius, 0, 10_000);
+  if (radius !== undefined) patch.radius = radius;
+
+  const x = finiteNumber(record.x, -MAX_COORDINATE, MAX_COORDINATE);
+  if (x !== undefined) patch.x = x;
+  const y = finiteNumber(record.y, -MAX_COORDINATE, MAX_COORDINATE);
+  if (y !== undefined) patch.y = y;
+
+  const width = finiteNumber(record.width, 1, 100_000);
+  if (width !== undefined) patch.width = width;
+  const height = finiteNumber(record.height, 1, 100_000);
+  if (height !== undefined) patch.height = height;
+
+  const text = valueString(record.text, MAX_TEXT_LENGTH);
+  if (text !== undefined) patch.text = text;
+
+  const data = trimmedString(record.data, MAX_DATA_LENGTH);
+  if (data !== undefined) patch.data = data;
+
+  const fontSize = finiteNumber(record.fontSize, 4, 500);
+  if (fontSize !== undefined) patch.fontSize = fontSize;
+
+  if (typeof record.fontFamily === "string") {
+    const fontFamily = normalizeFontFamily(record.fontFamily);
+    if (fontFamily) patch.fontFamily = fontFamily;
+  }
+
+  if (record.fontWeight !== undefined) {
+    if (typeof record.fontWeight === "string") {
+      const lower = record.fontWeight.toLowerCase();
+      if (lower === "bold") patch.fontWeight = 700;
+      else if (lower === "normal") patch.fontWeight = 400;
+    } else {
+      const weight = finiteNumber(record.fontWeight, 100, 900);
+      if (weight !== undefined) patch.fontWeight = Math.round(weight);
+    }
+  }
+
+  if (
+    typeof record.fontStyle === "string" &&
+    (FONT_SLANT as string[]).includes(record.fontStyle)
+  ) {
+    patch.fontStyle = record.fontStyle as FontSlant;
+  }
+
+  if (
+    typeof record.align === "string" &&
+    (TEXT_ALIGNS as string[]).includes(record.align)
+  ) {
+    patch.align = record.align as TextAlign;
+  }
+
+  const lineHeight = finiteNumber(record.lineHeight, 0.5, 4);
+  if (lineHeight !== undefined) patch.lineHeight = lineHeight;
+
+  if (isBarcodeFormat(record.format)) patch.format = record.format;
+  if (isQrErrorCorrection(record.errorCorrection)) {
+    patch.errorCorrection = record.errorCorrection;
+  }
+  if (isQrModuleShape(record.moduleShape)) {
+    patch.moduleShape = record.moduleShape;
+  }
+  if (typeof record.showText === "boolean") patch.showText = record.showText;
+
+  const quietZone = finiteNumber(record.quietZone, 0, 64);
+  if (quietZone !== undefined) patch.quietZone = Math.round(quietZone);
+
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+/** Validates and normalizes one action from local or model output. */
+export function sanitizeAgentAction(raw: unknown): AgentAction | null {
+  const record = asRecord(raw);
+  if (!record || typeof record.type !== "string") return null;
+  const type = record.type;
+
+  if (type === "create-rect" || type === "create-ellipse") {
+    const action: AgentAction =
+      type === "create-rect"
+        ? { type: "create-rect" }
+        : { type: "create-ellipse" };
+
+    const x = finiteNumber(record.x, -MAX_COORDINATE, MAX_COORDINATE);
+    const y = finiteNumber(record.y, -MAX_COORDINATE, MAX_COORDINATE);
+    const width = finiteNumber(record.width, 1, 100_000);
+    const height = finiteNumber(record.height, 1, 100_000);
+    const fill = parseColor(record.fill);
+    const opacity = finiteNumber(record.opacity, 0, 1);
+    const name = trimmedString(record.name, 120);
+
+    if (x !== undefined) action.x = x;
+    if (y !== undefined) action.y = y;
+    if (width !== undefined) action.width = width;
+    if (height !== undefined) action.height = height;
+    if (fill && fill !== "transparent") action.fill = fill;
+    if (opacity !== undefined) action.opacity = opacity;
+    if (name) action.name = name;
+
+    if (action.type === "create-rect") {
+      const radius = finiteNumber(record.radius, 0, 10_000);
+      if (radius !== undefined) action.radius = radius;
+    }
+    return action;
+  }
+
+  if (type === "create-line") {
+    const action: AgentAction = { type: "create-line" };
+    const x1 = finiteNumber(record.x1, -MAX_COORDINATE, MAX_COORDINATE);
+    const y1 = finiteNumber(record.y1, -MAX_COORDINATE, MAX_COORDINATE);
+    const x2 = finiteNumber(record.x2, -MAX_COORDINATE, MAX_COORDINATE);
+    const y2 = finiteNumber(record.y2, -MAX_COORDINATE, MAX_COORDINATE);
+    const stroke = parseColor(record.stroke);
+    const strokeWidth = finiteNumber(record.strokeWidth, 0, 1000);
+    const name = trimmedString(record.name, 120);
+    if (x1 !== undefined) action.x1 = x1;
+    if (y1 !== undefined) action.y1 = y1;
+    if (x2 !== undefined) action.x2 = x2;
+    if (y2 !== undefined) action.y2 = y2;
+    if (stroke && stroke !== "transparent") action.stroke = stroke;
+    if (strokeWidth !== undefined) action.strokeWidth = strokeWidth;
+    if (name) action.name = name;
+    return action;
+  }
+
+  if (type === "create-text") {
+    const text = trimmedString(record.text, MAX_TEXT_LENGTH);
+    if (!text) return null;
+    const action: AgentAction = { type: "create-text", text };
+    const x = finiteNumber(record.x, -MAX_COORDINATE, MAX_COORDINATE);
+    const y = finiteNumber(record.y, -MAX_COORDINATE, MAX_COORDINATE);
+    const width = finiteNumber(record.width, 24, 100_000);
+    const fontSize = finiteNumber(record.fontSize, 4, 500);
+    const fontWeight = finiteNumber(record.fontWeight, 100, 900);
+    const lineHeight = finiteNumber(record.lineHeight, 0.5, 4);
+    const fill = parseColor(record.fill);
+    const opacity = finiteNumber(record.opacity, 0, 1);
+    const name = trimmedString(record.name, 120);
+
+    if (x !== undefined) action.x = x;
+    if (y !== undefined) action.y = y;
+    if (width !== undefined) action.width = width;
+    if (fontSize !== undefined) action.fontSize = fontSize;
+    if (typeof record.fontFamily === "string") {
+      const fontFamily = normalizeFontFamily(record.fontFamily);
+      if (fontFamily) action.fontFamily = fontFamily;
+    }
+    if (fontWeight !== undefined) action.fontWeight = Math.round(fontWeight);
+    if (
+      typeof record.fontStyle === "string" &&
+      (FONT_SLANT as string[]).includes(record.fontStyle)
+    ) {
+      action.fontStyle = record.fontStyle as FontSlant;
+    }
+    if (
+      typeof record.align === "string" &&
+      (TEXT_ALIGNS as string[]).includes(record.align)
+    ) {
+      action.align = record.align as TextAlign;
+    }
+    if (lineHeight !== undefined) action.lineHeight = lineHeight;
+    if (fill && fill !== "transparent") action.fill = fill;
+    if (opacity !== undefined) action.opacity = opacity;
+    if (name) action.name = name;
+    return action;
+  }
+
+  if (type === "create-qr") {
+    const data = trimmedString(record.data, MAX_DATA_LENGTH);
+    if (!data) return null;
+    const action: AgentAction = { type: "create-qr", data };
+    const x = finiteNumber(record.x, -MAX_COORDINATE, MAX_COORDINATE);
+    const y = finiteNumber(record.y, -MAX_COORDINATE, MAX_COORDINATE);
+    const size = finiteNumber(record.size, 64, 4000);
+    const fill = parseColor(record.fill);
+    const background = parseColor(record.background);
+    const quietZone = finiteNumber(record.quietZone, 0, 64);
+    const name = trimmedString(record.name, 120);
+    if (x !== undefined) action.x = x;
+    if (y !== undefined) action.y = y;
+    if (size !== undefined) action.size = size;
+    if (fill && fill !== "transparent") action.fill = fill;
+    if (background && background !== "transparent") {
+      action.background = background;
+    }
+    if (quietZone !== undefined) action.quietZone = Math.round(quietZone);
+    if (isQrErrorCorrection(record.errorCorrection)) {
+      action.errorCorrection = record.errorCorrection;
+    }
+    if (isQrModuleShape(record.moduleShape)) {
+      action.moduleShape = record.moduleShape;
+    }
+    if (name) action.name = name;
+    return action;
+  }
+
+  if (type === "create-barcode") {
+    const data = trimmedString(record.data, MAX_DATA_LENGTH);
+    if (!data) return null;
+    const action: AgentAction = { type: "create-barcode", data };
+    const x = finiteNumber(record.x, -MAX_COORDINATE, MAX_COORDINATE);
+    const y = finiteNumber(record.y, -MAX_COORDINATE, MAX_COORDINATE);
+    const width = finiteNumber(record.width, 80, 4000);
+    const height = finiteNumber(record.height, 48, 4000);
+    const fontSize = finiteNumber(record.fontSize, 6, 96);
+    const fill = parseColor(record.fill);
+    const background = parseColor(record.background);
+    const quietZone = finiteNumber(record.quietZone, 0, 64);
+    const name = trimmedString(record.name, 120);
+    if (x !== undefined) action.x = x;
+    if (y !== undefined) action.y = y;
+    if (width !== undefined) action.width = width;
+    if (height !== undefined) action.height = height;
+    if (isBarcodeFormat(record.format)) action.format = record.format;
+    if (typeof record.showText === "boolean") action.showText = record.showText;
+    if (fontSize !== undefined) action.fontSize = fontSize;
+    if (fill && fill !== "transparent") action.fill = fill;
+    if (background && background !== "transparent") {
+      action.background = background;
+    }
+    if (quietZone !== undefined) action.quietZone = Math.round(quietZone);
+    if (name) action.name = name;
+    return action;
+  }
+
+  if (type === "update-target") {
+    const patch = sanitizePatch(record.patch);
+    if (!patch) return null;
+    const target = sanitizeTarget(record.target);
+    return {
+      type: "update-target",
+      ...(target ? { target } : {}),
+      patch,
+    };
+  }
+
+  if (type === "delete-target") {
+    const target = sanitizeTarget(record.target);
+    return { type: "delete-target", ...(target ? { target } : {}) };
+  }
+
+  if (type === "duplicate-target") {
+    const target = sanitizeTarget(record.target);
+    const dx = finiteNumber(record.dx, -MAX_COORDINATE, MAX_COORDINATE);
+    const dy = finiteNumber(record.dy, -MAX_COORDINATE, MAX_COORDINATE);
+    const count = finiteNumber(record.count, 1, 20);
+    return {
+      type: "duplicate-target",
+      ...(target ? { target } : {}),
+      ...(dx !== undefined ? { dx } : {}),
+      ...(dy !== undefined ? { dy } : {}),
+      ...(count !== undefined ? { count: Math.round(count) } : {}),
+    };
+  }
+
+  if (type === "move-target") {
+    const target = sanitizeTarget(record.target);
+    const dx = finiteNumber(record.dx, -MAX_COORDINATE, MAX_COORDINATE);
+    const dy = finiteNumber(record.dy, -MAX_COORDINATE, MAX_COORDINATE);
+    const x = finiteNumber(record.x, -MAX_COORDINATE, MAX_COORDINATE);
+    const y = finiteNumber(record.y, -MAX_COORDINATE, MAX_COORDINATE);
+    if (
+      dx === undefined &&
+      dy === undefined &&
+      x === undefined &&
+      y === undefined
+    ) {
+      return null;
+    }
+    return {
+      type: "move-target",
+      ...(target ? { target } : {}),
+      ...(dx !== undefined ? { dx } : {}),
+      ...(dy !== undefined ? { dy } : {}),
+      ...(x !== undefined ? { x } : {}),
+      ...(y !== undefined ? { y } : {}),
+    };
+  }
+
+  if (type === "align") {
+    if (
+      typeof record.mode !== "string" ||
+      !(ALIGN_MODES as string[]).includes(record.mode)
+    ) {
+      return null;
+    }
+    const target = sanitizeTarget(record.target);
+    return {
+      type: "align",
+      mode: record.mode as AlignMode,
+      ...(target ? { target } : {}),
+      ...(record.toPage === true ? { toPage: true } : {}),
+    };
+  }
+
+  if (type === "distribute") {
+    const axis = record.axis === "vertical" ? "vertical" : "horizontal";
+    const target = sanitizeTarget(record.target);
+    return {
+      type: "distribute",
+      axis: axis as DistributeAxis,
+      ...(target ? { target } : {}),
+    };
+  }
+
+  if (type === "group") {
+    const target = sanitizeTarget(record.target);
+    return { type: "group", ...(target ? { target } : {}) };
+  }
+
+  if (type === "ungroup") {
+    const target = sanitizeTarget(record.target);
+    return { type: "ungroup", ...(target ? { target } : {}) };
+  }
+
+  if (type === "select") {
+    const target = sanitizeTarget(record.target);
+    if (!target) return null;
+    return { type: "select", target };
+  }
+
+  if (type === "set-page") {
+    const width = finiteNumber(record.width, MIN_PAGE_SIZE, MAX_PAGE_SIZE);
+    const height = finiteNumber(record.height, MIN_PAGE_SIZE, MAX_PAGE_SIZE);
+    const background = parseColor(record.background);
+    if (
+      width === undefined &&
+      height === undefined &&
+      (!background || background === "transparent")
+    ) {
+      return null;
+    }
+    return {
+      type: "set-page",
+      ...(width !== undefined ? { width: Math.round(width) } : {}),
+      ...(height !== undefined ? { height: Math.round(height) } : {}),
+      ...(background && background !== "transparent"
+        ? { background }
+        : {}),
+    };
+  }
+
+  return null;
+}
+
+/** Turns untrusted/model plan JSON into a safe, bounded AgentPlan. */
+export function sanitizeAgentPlan(
+  raw: unknown,
+  source: AgentPlanSource,
+): AgentPlan {
+  const record = asRecord(raw);
+  if (!record) {
+    return {
+      summary: "The planner returned an empty response.",
+      tasks: [],
+      notes: ["Try rephrasing your request using the example prompts."],
+      source,
+    };
+  }
+
+  const rawTasks = Array.isArray(record.tasks)
+    ? record.tasks.slice(0, MAX_AGENT_TASKS)
+    : [];
+  const tasks: AgentTask[] = [];
+
+  for (const item of rawTasks) {
+    const task = asRecord(item);
+    if (!task) continue;
+    const action = sanitizeAgentAction(task.action);
+    if (!action) continue;
+
+    const title =
+      trimmedString(task.title, 100) ?? defaultTaskTitle(action);
+    const detail = trimmedString(task.detail, 240) ?? "";
+    tasks.push({
+      id: `task-${tasks.length + 1}`,
+      title,
+      detail,
+      action,
+    });
+  }
+
+  const summary =
+    trimmedString(record.summary, 240) ??
+    (tasks.length > 0
+      ? `${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} planned`
+      : "No tasks planned.");
+
+  const notes = Array.isArray(record.notes)
+    ? record.notes
+        .map((note) => trimmedString(note, 240))
+        .filter((note): note is string => Boolean(note))
+        .slice(0, 5)
+    : undefined;
+
+  return {
+    summary,
+    tasks,
+    ...(notes && notes.length > 0 ? { notes } : {}),
+    source,
+  };
+}
+
+function defaultTaskTitle(action: AgentAction): string {
+  switch (action.type) {
+    case "create-rect":
+      return "Add rectangle";
+    case "create-ellipse":
+      return "Add ellipse";
+    case "create-line":
+      return "Add line";
+    case "create-text":
+      return "Add text layer";
+    case "create-qr":
+      return "Add QR code";
+    case "create-barcode":
+      return "Add barcode";
+    case "update-target":
+      return "Update layers";
+    case "delete-target":
+      return "Delete layers";
+    case "duplicate-target":
+      return "Duplicate layers";
+    case "move-target":
+      return "Move layers";
+    case "align":
+      return "Align layers";
+    case "distribute":
+      return "Distribute layers";
+    case "group":
+      return "Group layers";
+    case "ungroup":
+      return "Ungroup layers";
+    case "select":
+      return "Select layers";
+    case "set-page":
+      return "Update page";
+  }
+}

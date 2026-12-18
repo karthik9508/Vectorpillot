@@ -1,0 +1,221 @@
+/**
+ * Server-side planning for the AI design agent.
+ *
+ * The built-in deterministic planner always works offline. When an
+ * OpenAI-compatible API key is configured through the environment, the route
+ * asks that model for the same constrained JSON plan, validates every action
+ * with the shared sanitizer, and falls back to the local planner on failure.
+ *
+ * Environment variables (all optional):
+ *   VECTORPILOT_AI_API_KEY (or OPENAI_API_KEY)
+ *   VECTORPILOT_AI_BASE_URL (default https://api.openai.com/v1)
+ *   VECTORPILOT_AI_MODEL (default gpt-4o-mini)
+ */
+
+import { openAiPrompt } from "./provider-prompt";
+import {
+  sanitizeAgentPlan,
+} from "./actions";
+import { sanitizeAgentContext } from "./context";
+import { createLocalPlan } from "./planner";
+import { MAX_PROMPT_LENGTH } from "./types";
+import type {
+  AgentContext,
+  AgentPlan,
+  AgentPlanResponse,
+  AgentProviderInfo,
+} from "./types";
+
+type ProviderConfig = {
+  apiKey: string | null;
+  baseUrl: string;
+  model: string;
+};
+
+type PlanRequest = {
+  prompt: string;
+  context: AgentContext;
+};
+
+const DEFAULT_BASE_URL = "https://api.openai.com/v1";
+const DEFAULT_MODEL = "gpt-4o-mini";
+const MODEL_TIMEOUT_MS = 25_000;
+
+function firstEnv(...names: string[]): string | null {
+  for (const name of names) {
+    const value = process.env[name]?.trim();
+    if (value) return value;
+  }
+  return null;
+}
+
+function readConfig(): ProviderConfig {
+  const apiKey = firstEnv("VECTORPILOT_AI_API_KEY", "OPENAI_API_KEY");
+  const baseUrl = (
+    firstEnv("VECTORPILOT_AI_BASE_URL", "OPENAI_BASE_URL") ?? DEFAULT_BASE_URL
+  ).replace(/\/+$/, "");
+  const model =
+    firstEnv("VECTORPILOT_AI_MODEL", "OPENAI_MODEL") ?? DEFAULT_MODEL;
+  return { apiKey, baseUrl, model };
+}
+
+export function getPublicProviderInfo(): AgentProviderInfo {
+  const config = readConfig();
+  return config.apiKey
+    ? { mode: "model", model: config.model }
+    : { mode: "local", model: null };
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/** Validates an incoming plan request body before planning. */
+export function parsePlanRequest(
+  raw: unknown,
+): { ok: true; value: PlanRequest } | { ok: false; error: string } {
+  const record = asRecord(raw);
+  if (!record) {
+    return { ok: false, error: "The request body must be a JSON object." };
+  }
+  if (typeof record.prompt !== "string") {
+    return { ok: false, error: "A prompt string is required." };
+  }
+  const prompt = record.prompt.trim();
+  if (!prompt) {
+    return { ok: false, error: "Describe the design you want to create or edit." };
+  }
+  if (prompt.length > MAX_PROMPT_LENGTH) {
+    return {
+      ok: false,
+      error: `Keep the prompt under ${MAX_PROMPT_LENGTH} characters.`,
+    };
+  }
+  return {
+    ok: true,
+    value: {
+      prompt,
+      context: sanitizeAgentContext(record.context),
+    },
+  };
+}
+
+function extractJson(content: string): unknown {
+  const trimmed = content
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "");
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const start = trimmed.indexOf("{");
+    const end = trimmed.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(trimmed.slice(start, end + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+async function requestModelPlan(
+  config: ProviderConfig,
+  request: PlanRequest,
+): Promise<AgentPlan | null> {
+  if (!config.apiKey) return null;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(`${config.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${config.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: config.model,
+        temperature: 0.2,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: openAiPrompt() },
+          {
+            role: "user",
+            content: JSON.stringify({
+              prompt: request.prompt,
+              document: request.context,
+            }),
+          },
+        ],
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      console.error(`AI provider returned HTTP ${response.status}`);
+      return null;
+    }
+
+    const payload = asRecord(await response.json());
+    const choices = Array.isArray(payload?.choices) ? payload.choices : [];
+    const firstChoice = asRecord(choices[0]);
+    const message = asRecord(firstChoice?.message);
+    const content =
+      typeof message?.content === "string" ? message.content : null;
+    if (!content) return null;
+
+    const plan = sanitizeAgentPlan(extractJson(content), "model");
+    return plan.tasks.length > 0 ? plan : null;
+  } catch (error) {
+    console.error(
+      "AI provider request failed",
+      error instanceof Error ? error.message : error,
+    );
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** Plans a prompt with the configured model when available, else locally. */
+export async function planAgentRequest(
+  request: PlanRequest,
+  options: { useModel?: boolean } = {},
+): Promise<AgentPlanResponse> {
+  const config = readConfig();
+  const modelEnabled = options.useModel !== false;
+
+  if (modelEnabled && config.apiKey) {
+    const modelPlan = await requestModelPlan(config, request);
+    if (modelPlan) {
+      return {
+        plan: modelPlan,
+        provider: { mode: "model", model: config.model },
+      };
+    }
+
+    const localPlan = createLocalPlan(request.prompt, request.context);
+    return {
+      plan: {
+        ...localPlan,
+        notes: [
+          "The configured model was unavailable, so the built-in planner handled this request.",
+          ...(localPlan.notes ?? []),
+        ].slice(0, 6),
+      },
+      provider: { mode: "local", model: null },
+      fallback: true,
+    };
+  }
+
+  return {
+    plan: createLocalPlan(request.prompt, request.context),
+    provider: { mode: "local", model: null },
+  };
+}
