@@ -1,5 +1,729 @@
-import { EditorShell } from "@/components/editor/editor-shell";
+import type { Metadata } from "next";
+import Link from "next/link";
+import {
+  ArrowRight,
+  Barcode,
+  Braces,
+  Check,
+  Download,
+  FileText,
+  Image as ImageIcon,
+  Layers,
+  LayoutGrid,
+  LockKeyhole,
+  MousePointer2,
+  PenTool,
+  Printer,
+  QrCode,
+  Shapes,
+  ShieldCheck,
+  Sparkles,
+  Type,
+  Undo2,
+} from "lucide-react";
 
-export default function Home() {
-  return <EditorShell />;
+export const metadata: Metadata = {
+  title: "VectorPilot — Design vectors at the speed of thought",
+  description:
+    "VectorPilot is a browser-based vector studio with an AI design agent, print-ready QR and barcode generation, and SVG, PNG and PDF export.",
+};
+
+const FEATURES = [
+  {
+    icon: PenTool,
+    title: "A canvas that keeps up",
+    copy: "Draw with rectangles, ellipses, polygons, stars, pen curves and a smoothed pencil tool. Every shape stays editable.",
+    accent: "from-[#ff8a76]/20 to-transparent",
+  },
+  {
+    icon: LayoutGrid,
+    title: "Precision without the fuss",
+    copy: "Group layers, align and distribute selections, and snap to artboard edges or neighbouring shapes with live guides.",
+    accent: "from-sky-400/15 to-transparent",
+  },
+  {
+    icon: Sparkles,
+    title: "An AI agent in the toolbar",
+    copy: "Describe a poster or a quick edit. Review the constrained action plan first, then apply it as a single undoable step.",
+    accent: "from-[#ff8a76]/20 to-transparent",
+  },
+  {
+    icon: QrCode,
+    title: "QR and barcode studio",
+    copy: "Create styled QR codes plus Code 128, Code 39, EAN-13, EAN-8, UPC-A and ITF barcodes with live validation.",
+    accent: "from-emerald-400/15 to-transparent",
+  },
+  {
+    icon: Printer,
+    title: "Ready for print and screen",
+    copy: "Work with page presets, generate bulk variable-data code sheets and download SVG, 2× PNG, PDF or .vectorpilot files.",
+    accent: "from-violet-400/15 to-transparent",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Private by default",
+    copy: "Sign-in protects the studio and your saved documents live in your own account. Your last edits stay in the browser.",
+    accent: "from-amber-400/15 to-transparent",
+  },
+];
+
+const STEPS = [
+  {
+    number: "01",
+    title: "Start from a blank canvas or a prompt",
+    copy: "Draw by hand or ask the AI agent for a poster, social post, story, banner, invitation or business card.",
+    icon: Shapes,
+  },
+  {
+    number: "02",
+    title: "Shape it your way",
+    copy: "Everything lands as normal editable layers. Fine-tune typography, colors, spacing, groups and placement.",
+    icon: MousePointer2,
+  },
+  {
+    number: "03",
+    title: "Save it and ship it",
+    copy: "Keep documents in your account and export clean vectors for the web, presentations or print.",
+    icon: Download,
+  },
+];
+
+const PLAN_ITEMS = [
+  "Set page to 1080 × 1080",
+  "Add background rectangle",
+  "Create headline and subtitle layers",
+  "Place QR code linking to your launch page",
+  "Align and group the composition",
+];
+
+const TOOLS = [
+  { icon: MousePointer2, label: "Select" },
+  { icon: Shapes, label: "Shapes" },
+  { icon: PenTool, label: "Pen" },
+  { icon: Type, label: "Text" },
+  { icon: QrCode, label: "QR" },
+  { icon: Barcode, label: "Barcode" },
+];
+
+export default function LandingPage() {
+  return (
+    <div className="min-h-dvh overflow-x-hidden bg-[#080a0e] text-zinc-200 selection:bg-[#ff6b57]/35 selection:text-white">
+      {/* Header */}
+      <header className="sticky top-0 z-50 border-b border-white/5 bg-[#080a0e]/80 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-8">
+          <Link href="/" className="flex items-center gap-3">
+            <span className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-[#ff8a76] to-[#ef4b34] text-sm font-bold text-white shadow-lg shadow-[#ff6b57]/25">
+              V
+            </span>
+            <span className="text-sm font-semibold tracking-tight text-white">
+              VectorPilot
+            </span>
+          </Link>
+
+          <nav className="hidden items-center gap-8 text-xs font-medium text-zinc-400 md:flex">
+            <a href="#features" className="transition-colors hover:text-white">
+              Features
+            </a>
+            <a href="#ai-agent" className="transition-colors hover:text-white">
+              AI agent
+            </a>
+            <a href="#workflow" className="transition-colors hover:text-white">
+              How it works
+            </a>
+          </nav>
+
+          <div className="flex items-center gap-2">
+            <Link
+              href="/login"
+              className="hidden h-9 items-center rounded-lg px-3.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/5 hover:text-white sm:inline-flex"
+            >
+              Sign in
+            </Link>
+            <Link
+              href="/editor"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#ff7d69] to-[#f25843] px-4 text-xs font-semibold text-white shadow-lg shadow-[#ff6b57]/20 transition-all hover:brightness-105"
+            >
+              Open studio
+              <ArrowRight className="size-3.5" strokeWidth={2} />
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      {/* Hero */}
+      <section className="relative">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+        >
+          <div className="absolute -top-40 left-[8%] h-[480px] w-[480px] rounded-full bg-[#ff6b57]/10 blur-[120px]" />
+          <div className="absolute right-[4%] top-20 h-[420px] w-[420px] rounded-full bg-sky-500/[0.07] blur-[120px]" />
+          <div className="absolute inset-0 opacity-[0.22] [background-image:radial-gradient(rgba(255,255,255,0.16)_1px,transparent_1px)] [background-size:28px_28px] [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]" />
+        </div>
+
+        <div className="relative mx-auto grid max-w-7xl items-center gap-16 px-5 pb-24 pt-16 sm:px-8 min-[960px]:grid-cols-[1.02fr_1fr] min-[960px]:gap-8 lg:gap-12 lg:pb-32 lg:pt-24">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#ff6b57]/20 bg-[#ff6b57]/10 px-3 py-1.5 text-[11px] font-medium text-[#ff9a8c]">
+              <span className="relative flex size-1.5">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#ff8a76] opacity-70" />
+                <span className="relative inline-flex size-1.5 rounded-full bg-[#ff8a76]" />
+              </span>
+              AI design agent now built in
+            </div>
+
+            <h1 className="mt-6 max-w-2xl text-4xl font-semibold leading-[1.06] tracking-[-0.03em] text-white sm:text-5xl lg:text-[64px]">
+              Vector design that keeps pace with{" "}
+              <span className="bg-gradient-to-r from-[#ffb3a6] via-[#ff7d69] to-[#ff5a3f] bg-clip-text text-transparent">
+                your ideas.
+              </span>
+            </h1>
+
+            <p className="mt-6 max-w-xl text-base leading-relaxed text-zinc-400 sm:text-lg">
+              VectorPilot is a browser-based studio for posters, social graphics,
+              print layouts and scannable codes. Draw it yourself or describe it
+              to the AI agent — then refine every layer on the canvas.
+            </p>
+
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <Link
+                href="/login?mode=signup"
+                className="group inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#ff7d69] to-[#f25843] px-6 text-sm font-semibold text-white shadow-xl shadow-[#ff6b57]/20 transition-all hover:brightness-105"
+              >
+                Start creating free
+                <ArrowRight
+                  className="size-4 transition-transform group-hover:translate-x-0.5"
+                  strokeWidth={2}
+                />
+              </Link>
+              <Link
+                href="/editor"
+                className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-6 text-sm font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.07] hover:text-white"
+              >
+                Open the studio
+              </Link>
+            </div>
+
+            <ul className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-zinc-500">
+              <li className="inline-flex items-center gap-1.5">
+                <Check className="size-3.5 text-emerald-400" strokeWidth={2} />
+                Free to start
+              </li>
+              <li className="inline-flex items-center gap-1.5">
+                <Check className="size-3.5 text-emerald-400" strokeWidth={2} />
+                No install needed
+              </li>
+              <li className="inline-flex items-center gap-1.5">
+                <Check className="size-3.5 text-emerald-400" strokeWidth={2} />
+                SVG, PNG, PDF export
+              </li>
+            </ul>
+          </div>
+
+          {/* Editor preview */}
+          <div className="relative mx-auto w-full max-w-[580px] min-[960px]:mx-0">
+            <div
+              aria-hidden
+              className="absolute -inset-5 rounded-[32px] bg-gradient-to-tr from-[#ff6b57]/15 via-transparent to-sky-400/10 blur-2xl"
+            />
+
+            <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#101319] shadow-2xl shadow-black/60">
+              {/* top bar */}
+              <div className="flex h-11 items-center gap-3 border-b border-white/5 bg-[#131720] px-3.5">
+                <span className="grid size-5 place-items-center rounded-md bg-gradient-to-br from-[#ff8a76] to-[#ef4b34] text-[9px] font-bold text-white">
+                  V
+                </span>
+                <span className="hidden text-[10px] font-medium text-zinc-300 sm:inline">
+                  Launch poster
+                </span>
+                <span className="hidden items-center gap-1 text-[9px] text-zinc-600 sm:inline-flex">
+                  <span className="size-1 rounded-full bg-emerald-400" />
+                  Saved
+                </span>
+                <div className="ml-auto flex items-center gap-1.5">
+                  <span className="grid size-6 place-items-center rounded-md border border-white/5 bg-white/[0.03] text-zinc-500">
+                    <Undo2 className="size-3" strokeWidth={1.75} />
+                  </span>
+                  <span className="inline-flex h-6 items-center gap-1 rounded-md border border-[#ff6b57]/25 bg-[#ff6b57]/10 px-2 text-[9px] font-medium text-[#ff9a8c]">
+                    <Sparkles className="size-2.5" strokeWidth={1.75} />
+                    AI
+                  </span>
+                  <span className="inline-flex h-6 items-center rounded-md bg-gradient-to-b from-[#ff7d69] to-[#f25843] px-2.5 text-[9px] font-semibold text-white">
+                    Save
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid h-[330px] grid-cols-[42px_1fr] sm:h-[380px] sm:grid-cols-[42px_1fr_150px]">
+                {/* tool rail */}
+                <div className="flex flex-col items-center gap-1 border-r border-white/5 bg-[#0e1117] py-3">
+                  {TOOLS.map((tool, index) => {
+                    const Icon = tool.icon;
+                    return (
+                      <span
+                        key={tool.label}
+                        title={tool.label}
+                        className={`grid size-7 place-items-center rounded-lg ${
+                          index === 0
+                            ? "bg-[#ff6b57]/15 text-[#ff9485]"
+                            : "text-zinc-600"
+                        }`}
+                      >
+                        <Icon className="size-3.5" strokeWidth={1.75} />
+                      </span>
+                    );
+                  })}
+                </div>
+
+                {/* canvas */}
+                <div className="relative flex items-center justify-center overflow-hidden bg-[#0b0e13] p-5 [background-image:radial-gradient(rgba(255,255,255,0.12)_1px,transparent_1px)] [background-size:18px_18px]">
+                  <div className="relative aspect-square w-full max-w-[270px] overflow-hidden rounded-sm bg-[#fff7ef] shadow-2xl shadow-black/50 ring-1 ring-black/20">
+                    <div className="absolute -right-10 -top-10 size-40 rounded-full bg-[#ff6b57]" />
+                    <div className="absolute -left-8 bottom-10 size-24 rounded-full border-[14px] border-[#1b1f29]" />
+                    <div className="absolute left-5 top-5 flex items-center gap-1.5">
+                      <span className="h-1 w-5 rounded-full bg-[#1b1f29]" />
+                      <span className="h-1 w-2.5 rounded-full bg-[#ff6b57]" />
+                    </div>
+                    <div className="absolute left-5 top-12 max-w-[190px]">
+                      <p className="text-[8px] font-semibold uppercase tracking-[0.22em] text-[#ff6b57]">
+                        New drop · 2026
+                      </p>
+                      <p className="mt-1.5 font-sans text-[38px] font-bold leading-[0.9] tracking-[-0.05em] text-[#1b1f29]">
+                        Launch
+                        <br />
+                        week.
+                      </p>
+                    </div>
+                    <div className="absolute bottom-5 left-5 right-5 flex items-end justify-between">
+                      <div className="space-y-1">
+                        <span className="block h-1 w-24 rounded-full bg-[#1b1f29]/25" />
+                        <span className="block h-1 w-16 rounded-full bg-[#1b1f29]/15" />
+                      </div>
+                      <div className="grid size-12 place-items-center rounded-md bg-white p-1 shadow-sm ring-1 ring-black/10">
+                        <div className="grid size-full grid-cols-3 gap-0.5">
+                          {Array.from({ length: 9 }).map((_, index) => (
+                            <span
+                              key={index}
+                              className={`rounded-[1px] ${
+                                [0, 1, 3, 5, 8, 7].includes(index)
+                                  ? "bg-[#1b1f29]"
+                                  : "bg-transparent"
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                    {/* selection outline */}
+                    <div className="absolute left-[17px] top-[45px] h-[140px] w-[175px] rounded border border-[#2f7df6]/70">
+                      {["-left-1 -top-1", "-right-1 -top-1", "-bottom-1 -left-1", "-bottom-1 -right-1"].map(
+                        (position) => (
+                          <span
+                            key={position}
+                            className={`absolute ${position} size-2 rounded-[2px] border border-[#2f7df6] bg-white`}
+                          />
+                        ),
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* inspector */}
+                <div className="hidden border-l border-white/5 bg-[#0e1117] p-3 sm:block">
+                  <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
+                    Layers
+                  </p>
+                  <div className="mt-2.5 space-y-1.5">
+                    {[
+                      { label: "Headline", active: true, color: "bg-[#ff6b57]" },
+                      { label: "QR code", active: false, color: "bg-zinc-500" },
+                      { label: "Accent circle", active: false, color: "bg-[#ff6b57]" },
+                      { label: "Background", active: false, color: "bg-zinc-500" },
+                    ].map((layer) => (
+                      <div
+                        key={layer.label}
+                        className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-[9px] ${
+                          layer.active
+                            ? "bg-[#ff6b57]/10 text-zinc-100"
+                            : "text-zinc-500"
+                        }`}
+                      >
+                        <span className={`size-1.5 rounded-full ${layer.color}`} />
+                        {layer.label}
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-5 text-[9px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
+                    Fill
+                  </p>
+                  <div className="mt-2 flex items-center gap-2 rounded-md border border-white/5 bg-white/[0.03] px-2 py-1.5">
+                    <span className="size-3 rounded-sm bg-[#ff6b57]" />
+                    <span className="font-mono text-[9px] text-zinc-400">
+                      #FF6B57
+                    </span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-2 gap-1.5">
+                    <div className="rounded-md border border-white/5 bg-white/[0.03] px-2 py-1.5">
+                      <p className="text-[8px] text-zinc-600">Width</p>
+                      <p className="text-[9px] text-zinc-300">1080</p>
+                    </div>
+                    <div className="rounded-md border border-white/5 bg-white/[0.03] px-2 py-1.5">
+                      <p className="text-[8px] text-zinc-600">Height</p>
+                      <p className="text-[9px] text-zinc-300">1080</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Floating AI plan card */}
+            <div className="absolute -bottom-6 left-3 right-3 rounded-xl border border-white/10 bg-[#141821]/95 p-3.5 shadow-2xl shadow-black/60 backdrop-blur sm:-left-6 sm:right-auto sm:w-[290px]">
+              <div className="flex items-center gap-2">
+                <span className="grid size-6 place-items-center rounded-lg bg-[#ff6b57]/15 text-[#ff9485]">
+                  <Sparkles className="size-3.5" strokeWidth={1.75} />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-[11px] font-medium text-zinc-100">
+                    “Create a launch poster with a QR code”
+                  </p>
+                  <p className="text-[9px] text-zinc-500">
+                    Plan ready · 8 actions · one undo step
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3 flex items-center gap-1.5">
+                <span className="inline-flex h-6 items-center gap-1 rounded-md bg-gradient-to-b from-[#ff7d69] to-[#f25843] px-2.5 text-[9px] font-semibold text-white">
+                  Apply plan
+                </span>
+                <span className="inline-flex h-6 items-center rounded-md border border-white/10 px-2.5 text-[9px] text-zinc-400">
+                  Review
+                </span>
+              </div>
+            </div>
+
+            {/* Floating export chip */}
+            <div className="absolute -right-2 -top-4 hidden items-center gap-2 rounded-xl border border-white/10 bg-[#141821]/95 px-3 py-2 shadow-xl shadow-black/50 backdrop-blur sm:flex">
+              <Download className="size-3.5 text-emerald-400" strokeWidth={1.75} />
+              <span className="text-[10px] font-medium text-zinc-200">
+                SVG · PNG · PDF
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Capability strip */}
+      <section className="relative border-y border-white/5 bg-white/[0.015]">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-6 px-5 py-8 sm:px-8 lg:grid-cols-4">
+          {[
+            { value: "12", label: "Drawing and editing tools" },
+            { value: "6", label: "Barcode and QR formats" },
+            { value: "4", label: "Download formats" },
+            { value: "1", label: "Undo step for AI plans" },
+          ].map((stat) => (
+            <div key={stat.label} className="text-center lg:text-left">
+              <p className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+                {stat.value}
+              </p>
+              <p className="mt-1 text-[11px] text-zinc-500">{stat.label}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Features */}
+      <section id="features" className="relative scroll-mt-20 py-24 sm:py-28">
+        <div className="mx-auto max-w-7xl px-5 sm:px-8">
+          <div className="max-w-2xl">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#ff8f7f]">
+              Everything in one canvas
+            </p>
+            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] text-white sm:text-4xl">
+              Serious vector tools, without the learning curve.
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-zinc-400 sm:text-base">
+              From quick social graphics to print-ready code sheets, VectorPilot
+              keeps the workflow focused on making the thing.
+            </p>
+          </div>
+
+          <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {FEATURES.map((feature) => {
+              const Icon = feature.icon;
+              return (
+                <article
+                  key={feature.title}
+                  className="group relative overflow-hidden rounded-2xl border border-white/8 bg-white/[0.025] p-6 transition-colors hover:border-white/15 hover:bg-white/[0.04]"
+                >
+                  <div
+                    aria-hidden
+                    className={`pointer-events-none absolute -right-10 -top-10 size-36 rounded-full bg-gradient-to-br ${feature.accent} opacity-70 blur-2xl`}
+                  />
+                  <span className="relative grid size-10 place-items-center rounded-xl border border-white/10 bg-[#12161e] text-[#ff9a8c] shadow-lg shadow-black/30">
+                    <Icon className="size-4.5" strokeWidth={1.75} />
+                  </span>
+                  <h3 className="relative mt-5 text-base font-medium tracking-tight text-white">
+                    {feature.title}
+                  </h3>
+                  <p className="relative mt-2 text-sm leading-relaxed text-zinc-400">
+                    {feature.copy}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* AI agent */}
+      <section
+        id="ai-agent"
+        className="relative scroll-mt-20 overflow-hidden border-y border-white/5 bg-[#0b0e14] py-24 sm:py-28"
+      >
+        <div
+          aria-hidden
+          className="pointer-events-none absolute left-1/2 top-0 h-[380px] w-[720px] -translate-x-1/2 rounded-full bg-[#ff6b57]/10 blur-[130px]"
+        />
+        <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-5 sm:px-8 lg:grid-cols-2">
+          <div>
+            <p className="inline-flex items-center gap-2 rounded-full border border-[#ff6b57]/20 bg-[#ff6b57]/10 px-3 py-1 text-[11px] font-medium text-[#ff9a8c]">
+              <Sparkles className="size-3" strokeWidth={2} />
+              AI design agent
+            </p>
+            <h2 className="mt-5 max-w-xl text-3xl font-semibold tracking-[-0.025em] text-white sm:text-4xl">
+              Describe the design. Review the plan. Make it yours.
+            </h2>
+            <p className="mt-4 max-w-lg text-sm leading-relaxed text-zinc-400 sm:text-base">
+              The agent never makes surprise changes. It turns your request into
+              a readable list of editor actions, applies them through the same
+              history as manual edits, and stays editable layer by layer.
+            </p>
+
+            <ul className="mt-7 space-y-3">
+              {[
+                "Works offline with a built-in deterministic planner — no API key required",
+                "Optional OpenAI-compatible model provider configured on the server",
+                "Every plan is validated before it reaches your canvas",
+                "The whole plan applies and undoes as one history step",
+              ].map((item) => (
+                <li key={item} className="flex items-start gap-2.5 text-sm text-zinc-300">
+                  <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full bg-emerald-400/15 text-emerald-400">
+                    <Check className="size-2.5" strokeWidth={2.5} />
+                  </span>
+                  {item}
+                </li>
+              ))}
+            </ul>
+
+            <Link
+              href="/editor"
+              className="group mt-8 inline-flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-5 text-sm font-medium text-white transition-colors hover:border-[#ff6b57]/40 hover:bg-[#ff6b57]/10"
+            >
+              Try the AI agent in the studio
+              <ArrowRight
+                className="size-4 text-[#ff9a8c] transition-transform group-hover:translate-x-0.5"
+                strokeWidth={2}
+              />
+            </Link>
+          </div>
+
+          <div className="relative">
+            <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#10141c] shadow-2xl shadow-black/50">
+              <div className="flex items-center justify-between border-b border-white/5 px-4 py-3">
+                <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
+                  <span className="grid size-6 place-items-center rounded-lg bg-[#ff6b57]/15 text-[#ff9a8c]">
+                    <Sparkles className="size-3.5" strokeWidth={1.75} />
+                  </span>
+                  AI design agent
+                </div>
+                <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-0.5 text-[9px] font-medium text-emerald-300">
+                  Local planner ready
+                </span>
+              </div>
+
+              <div className="space-y-4 p-4 sm:p-5">
+                <div className="ml-auto max-w-[90%] rounded-2xl rounded-br-md border border-[#ff6b57]/15 bg-[#ff6b57]/10 px-4 py-3 text-sm leading-relaxed text-zinc-100">
+                  Create a 1080 × 1080 launch poster with a bold headline, warm
+                  coral accent and a QR code to vectorpilot.app.
+                </div>
+
+                <div className="max-w-[95%] rounded-2xl rounded-bl-md border border-white/8 bg-white/[0.03] p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-medium text-zinc-200">
+                      Proposed plan
+                    </p>
+                    <span className="text-[10px] text-zinc-500">
+                      5 of 8 actions shown
+                    </span>
+                  </div>
+                  <ul className="mt-3 space-y-2">
+                    {PLAN_ITEMS.map((item, index) => (
+                      <li
+                        key={item}
+                        className="flex items-center gap-2.5 rounded-lg border border-white/5 bg-black/20 px-3 py-2 text-xs text-zinc-300"
+                      >
+                        <span className="grid size-4 shrink-0 place-items-center rounded bg-[#ff6b57]/15 text-[8px] font-semibold text-[#ff9a8c]">
+                          {index + 1}
+                        </span>
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-4 flex items-center gap-2">
+                    <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#ff7d69] to-[#f25843] px-3 text-[11px] font-semibold text-white">
+                      Apply plan
+                      <ArrowRight className="size-3" strokeWidth={2} />
+                    </span>
+                    <span className="inline-flex h-8 items-center rounded-lg border border-white/10 px-3 text-[11px] text-zinc-400">
+                      Edit prompt
+                    </span>
+                    <span className="ml-auto inline-flex items-center gap-1 text-[10px] text-zinc-500">
+                      <Undo2 className="size-3" strokeWidth={1.75} />
+                      One undo step
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="absolute -bottom-4 -right-3 hidden items-center gap-2 rounded-xl border border-white/10 bg-[#151a24] px-3 py-2 text-[10px] text-zinc-300 shadow-xl shadow-black/50 sm:flex">
+              <LockKeyhole className="size-3.5 text-[#ff9a8c]" strokeWidth={1.75} />
+              API keys stay on the server
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Workflow */}
+      <section id="workflow" className="scroll-mt-20 py-24 sm:py-28">
+        <div className="mx-auto max-w-7xl px-5 sm:px-8">
+          <div className="mx-auto max-w-2xl text-center">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#ff8f7f]">
+              How it works
+            </p>
+            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] text-white sm:text-4xl">
+              From first idea to finished file in three moves.
+            </h2>
+          </div>
+
+          <div className="mt-14 grid gap-5 md:grid-cols-3">
+            {STEPS.map((step) => {
+              const Icon = step.icon;
+              return (
+                <article
+                  key={step.number}
+                  className="relative rounded-2xl border border-white/8 bg-white/[0.025] p-7"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs text-[#ff8f7f]">
+                      {step.number}
+                    </span>
+                    <span className="grid size-9 place-items-center rounded-xl border border-white/10 bg-[#12161e] text-zinc-300">
+                      <Icon className="size-4" strokeWidth={1.75} />
+                    </span>
+                  </div>
+                  <h3 className="mt-6 text-lg font-medium tracking-tight text-white">
+                    {step.title}
+                  </h3>
+                  <p className="mt-2.5 text-sm leading-relaxed text-zinc-400">
+                    {step.copy}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Tool + export chips */}
+          <div className="mt-10 flex flex-wrap items-center justify-center gap-2.5">
+            {[
+              { icon: Shapes, label: "Vector shapes" },
+              { icon: PenTool, label: "Bézier paths" },
+              { icon: Layers, label: "Groups & layers" },
+              { icon: QrCode, label: "QR codes" },
+              { icon: Barcode, label: "1D barcodes" },
+              { icon: LayoutGrid, label: "Bulk code sheets" },
+              { icon: Type, label: "Editable text" },
+              { icon: ImageIcon, label: "Image layers" },
+              { icon: FileText, label: "PDF export" },
+              { icon: Braces, label: ".vectorpilot files" },
+            ].map((chip) => {
+              const Icon = chip.icon;
+              return (
+                <span
+                  key={chip.label}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/8 bg-white/[0.025] px-3 py-1.5 text-[11px] text-zinc-400"
+                >
+                  <Icon className="size-3 text-[#ff8f7f]" strokeWidth={1.75} />
+                  {chip.label}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* CTA */}
+      <section className="px-5 pb-24 sm:px-8 sm:pb-28">
+        <div className="relative mx-auto max-w-5xl overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#1a1214] via-[#11141b] to-[#0e1218] px-6 py-12 text-center shadow-2xl shadow-black/40 sm:px-12 sm:py-16">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute left-1/2 top-0 h-64 w-[520px] -translate-x-1/2 rounded-full bg-[#ff6b57]/15 blur-[100px]"
+          />
+          <div className="relative">
+            <span className="mx-auto grid size-11 place-items-center rounded-2xl border border-[#ff6b57]/25 bg-[#ff6b57]/10 text-[#ff9a8c]">
+              <Sparkles className="size-5" strokeWidth={1.75} />
+            </span>
+            <h2 className="mx-auto mt-5 max-w-2xl text-3xl font-semibold tracking-[-0.025em] text-white sm:text-4xl">
+              Your next design is one prompt — or one pen stroke — away.
+            </h2>
+            <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-zinc-400">
+              Create a free VectorPilot account and open the studio in seconds.
+              No credit card, no downloads.
+            </p>
+            <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <Link
+                href="/login?mode=signup"
+                className="group inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#ff7d69] to-[#f25843] px-7 text-sm font-semibold text-white shadow-xl shadow-[#ff6b57]/20 transition-all hover:brightness-105"
+              >
+                Create your free account
+                <ArrowRight
+                  className="size-4 transition-transform group-hover:translate-x-0.5"
+                  strokeWidth={2}
+                />
+              </Link>
+              <Link
+                href="/login"
+                className="inline-flex h-12 items-center justify-center rounded-xl border border-white/10 bg-white/[0.03] px-7 text-sm font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.06] hover:text-white"
+              >
+                Sign in
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer className="border-t border-white/5">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-5 py-7 text-xs text-zinc-500 sm:flex-row sm:px-8">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-6 place-items-center rounded-md bg-gradient-to-br from-[#ff8a76] to-[#ef4b34] text-[10px] font-bold text-white">
+              V
+            </span>
+            <span>VectorPilot — Vector Studio</span>
+          </div>
+          <div className="flex items-center gap-5">
+            <Link href="/login" className="transition-colors hover:text-zinc-200">
+              Sign in
+            </Link>
+            <Link href="/editor" className="transition-colors hover:text-zinc-200">
+              Studio
+            </Link>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-1.5 rounded-full bg-emerald-400" />
+              Built with Next.js
+            </span>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
 }

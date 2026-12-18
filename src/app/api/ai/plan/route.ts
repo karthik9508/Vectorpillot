@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { getApiUser, unauthorizedResponse } from "@/lib/auth/server";
 import { parsePlanRequest, planAgentRequest } from "@/lib/ai/server";
 
 /**
@@ -8,6 +9,9 @@ import { parsePlanRequest, planAgentRequest } from "@/lib/ai/server";
  */
 export async function POST(request: Request) {
   await connection();
+
+  const user = await getApiUser();
+  if (!user) return unauthorizedResponse();
 
   let payload: unknown;
   try {

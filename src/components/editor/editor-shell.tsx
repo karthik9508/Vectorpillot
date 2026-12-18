@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import type { AuthUser } from "@/lib/auth/types";
 import { saveCurrentDocument } from "@/lib/documents/actions";
 import { useEditorStore } from "@/lib/editor/store";
 import { useUiStore } from "@/lib/ui/store";
@@ -15,13 +16,13 @@ import { Toaster } from "./toaster";
 import { ToolRail } from "./tool-rail";
 import { Toolbar } from "./toolbar";
 
-export function EditorShell() {
+export function EditorShell({ user }: { user: AuthUser }) {
   useEditorShortcuts();
   useUnsavedWarning();
 
   return (
     <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-[#0b0d11] text-zinc-200">
-      <Toolbar />
+      <Toolbar user={user} />
       <div className="flex min-h-0 flex-1">
         <ToolRail />
         <main className="relative min-w-0 flex-1">

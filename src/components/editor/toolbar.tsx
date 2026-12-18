@@ -1,13 +1,15 @@
 "use client";
 
 import { Frame, LayoutGrid, Redo2, Sparkles, Undo2 } from "lucide-react";
+import type { AuthUser } from "@/lib/auth/types";
 import { useEditorStore } from "@/lib/editor/store";
 import { useUiStore } from "@/lib/ui/store";
 import { DocumentActions } from "./document-actions";
 import { DocumentTitle } from "./document-title";
+import { UserMenu } from "./user-menu";
 
 /** Top bar: brand, history, document title, page setup and file actions. */
-export function Toolbar() {
+export function Toolbar({ user }: { user: AuthUser }) {
   const artboard = useEditorStore((state) => state.artboard);
   const canUndo = useEditorStore((state) => state.past.length > 0);
   const canRedo = useEditorStore((state) => state.future.length > 0);
@@ -96,6 +98,7 @@ export function Toolbar() {
           </span>
         </button>
         <DocumentActions />
+        <UserMenu user={user} />
       </div>
     </header>
   );

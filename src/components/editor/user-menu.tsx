@@ -1,0 +1,103 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ChevronDown, LogOut } from "lucide-react";
+import type { AuthUser } from "@/lib/auth/types";
+
+function initialsFor(user: AuthUser): string {
+  const parts = user.name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }
+  return (parts[0] ?? user.email).slice(0, 2).toUpperCase();
+}
+
+/** Account menu in the editor toolbar with a sign-out action. */
+export function UserMenu({ user }: { user: AuthUser }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  const signOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      router.replace("/");
+      router.refresh();
+    }
+  };
+
+  return (
+    <div ref={menuRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        title={`Signed in as ${user.email}`}
+        aria-label="Account menu"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="flex h-8 items-center gap-1.5 rounded-lg border border-white/5 bg-white/[0.03] pl-1 pr-2 text-[11px] font-medium text-zinc-300 transition-colors hover:border-white/10 hover:bg-white/[0.07] hover:text-white"
+      >
+        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-gradient-to-br from-[#ff8a76] to-[#ef4b34] text-[10px] font-bold text-white">
+          {initialsFor(user)}
+        </span>
+        <span className="hidden max-w-24 truncate xl:inline">{user.name}</span>
+        <ChevronDown
+          className={`size-3 text-zinc-500 transition-transform ${open ? "rotate-180" : ""}`}
+          strokeWidth={2}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          aria-label="Account"
+          className="absolute right-0 top-full z-50 mt-1.5 w-60 overflow-hidden rounded-xl border border-white/10 bg-[#151821] p-1 shadow-2xl shadow-black/60"
+        >
+          <div className="border-b border-white/5 px-3 py-2.5">
+            <p className="truncate text-xs font-medium text-zinc-100">
+              {user.name}
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-zinc-500">
+              {user.email}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => void signOut()}
+            disabled={signingOut}
+            className="mt-1 flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-zinc-300 transition-colors hover:bg-white/[0.06] hover:text-white disabled:opacity-50"
+          >
+            <LogOut className="size-3.5 text-zinc-500" strokeWidth={1.75} />
+            {signingOut ? "Signing out…" : "Sign out"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

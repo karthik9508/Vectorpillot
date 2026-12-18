@@ -10,7 +10,7 @@ export async function GET() {
   return Response.json({
     status: "ok",
     app: "vectorpilot",
-    stage: 7,
+    stage: 8,
     timestamp: new Date().toISOString(),
   });
 }

@@ -1,15 +1,34 @@
 import { connection } from "next/server";
+import { getApiContext, unauthorizedResponse } from "@/lib/auth/server";
 import { parseDocumentInput } from "@/lib/documents/model";
 import { listDocuments, saveDocument } from "@/lib/documents/storage";
 
 export async function GET() {
   // Documents change at request time, so opt out of prerendering.
   await connection();
-  const documents = await listDocuments();
-  return Response.json({ documents });
+
+  const context = await getApiContext();
+  if (!context) return unauthorizedResponse();
+
+  try {
+    const documents = await listDocuments(context.supabase, context.user.id);
+    return Response.json(
+      { documents },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  } catch (error) {
+    console.error("Failed to list documents", error);
+    return Response.json(
+      { error: "The document list could not be loaded." },
+      { status: 500 },
+    );
+  }
 }
 
 export async function POST(request: Request) {
+  const context = await getApiContext();
+  if (!context) return unauthorizedResponse();
+
   let payload: unknown;
 
   try {
@@ -24,8 +43,17 @@ export async function POST(request: Request) {
   }
 
   try {
-    const document = await saveDocument(parsed.value);
-    return Response.json(document);
+    const document = await saveDocument(
+      context.supabase,
+      context.user.id,
+      parsed.value,
+    );
+    if (!document) {
+      return Response.json({ error: "Document not found." }, { status: 404 });
+    }
+    return Response.json(document, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
   } catch (error) {
     console.error("Failed to save document", error);
     return Response.json(

@@ -34,6 +34,7 @@ export const MAX_SHAPES = 10000;
 export type VectorPilotDocument = {
   version: number;
   id: string;
+  ownerId: string;
   name: string;
   artboard: Artboard;
   groups: Group[];

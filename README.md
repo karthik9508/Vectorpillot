@@ -8,6 +8,9 @@ presets, Stage 5 added a text tool plus groups, alignment, snapping and
 switchable dark, grey and light workspace themes, Stage 6 added generated
 barcodes and QR codes, including bulk variable-data generation for print, and
 Stage 7 adds an AI design agent that builds and edits designs from prompts.
+Stage 8 adds a marketing landing page, Supabase Auth account sign-up/sign-in,
+protected studio access and per-account document libraries stored in Supabase
+Postgres with row-level security.
 
 ## What you can do
 
@@ -149,6 +152,33 @@ Stage 7 adds an AI design agent that builds and edits designs from prompts.
 - Prompt with `Ctrl/⌘ Enter`; examples and recent prompts (stored locally under
   `vectorpilot:ai-history`) are shown in the dialog, along with the active planner
 
+### Landing page & accounts (Stage 8)
+
+- The public landing page at `/` introduces VectorPilot, its AI design agent,
+  feature set and workflow, with clear paths to create an account or sign in
+- `/login` provides a combined auth page: **Sign in** and **Create account**
+  tabs with inline validation, password visibility toggle and friendly errors
+- Accounts and sessions are handled by **Supabase Auth** (email + password).
+  Passwords are hashed and managed by Supabase and never stored by VectorPilot;
+  the display name is saved in the account's `full_name` user metadata
+- `@supabase/ssr` keeps the Supabase session in HttpOnly cookies. The proxy
+  refreshes access tokens before `/editor`, `/login` and `/api/*` requests
+- **The studio at `/editor` is private**: the proxy redirects visitors without
+  a session straight to `/login?next=/editor`, and the page verifies the session
+  with `supabase.auth.getUser()` before rendering; unauthenticated API calls
+  return `401`
+- If the Supabase project requires email confirmation, sign-up shows a
+  "check your inbox" notice and the user signs in after confirming. With email
+  confirmation disabled, sign-up signs the user straight into the studio
+- The editor toolbar shows the signed-in account and a **Sign out** menu
+- All document and AI API routes require a valid Supabase session and return
+  `401` without one
+- Documents live in the Supabase Postgres `public.documents` table. Row-level
+  security policies (`owner_id = auth.uid()`) scope every read, insert, update
+  and delete to the signed-in account, and the API also filters by owner
+- Signing out revokes the Supabase session and clears the auth cookies, then
+  returns to the landing page
+
 ### Documents & files (Stage 2)
 
 - **Save** the current design to the VectorPilot API (`Ctrl/⌘ S`), with an inline
@@ -174,9 +204,11 @@ Stage 7 adds an AI design agent that builds and edits designs from prompts.
 - Unsaved-change warnings when closing the tab or replacing the canvas
 - Toast feedback for save, open, import, delete and download actions
 
-Saved documents live in `.data/documents.json` (gitignored). This file-backed
-store is intentionally small: swapping it for SQLite/Postgres in a later stage
-only needs the same five functions in `src/lib/documents/storage.ts`.
+Saved documents live in the Supabase Postgres `public.documents` table, owned
+by the signed-in account and protected by row-level security (see
+`supabase/migrations/0001_vectorpilot_documents.sql`). The storage module in
+`src/lib/documents/storage.ts` maps between the table's JSONB columns and the
+shared document types.
 
 ### Page setup (Stage 4)
 
@@ -197,16 +229,36 @@ only needs the same five functions in `src/lib/documents/storage.ts`.
 
 ## Getting started
 
+1. Create a project at [supabase.com](https://supabase.com).
+2. Apply the database migration in
+   `supabase/migrations/0001_vectorpilot_documents.sql`: paste it into the
+   Supabase **SQL Editor** and run it, or use the Supabase CLI with
+   `supabase db push`.
+3. Copy `.env.example` to `.env.local` and add the values from **Project
+   Settings → API**: `NEXT_PUBLIC_SUPABASE_URL` and
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY` (the anon or publishable key;
+   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` is also accepted).
+4. Install dependencies and start the dev server:
+
 ```bash
 npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The API is served by the
-same Next.js process.
+Open [http://localhost:3000](http://localhost:3000) to see the landing page.
+Create an account from **Start creating free** (or go straight to `/login`),
+then you will be taken to the protected `/editor` studio.
+
+Authentication emails (confirmation links, password resets) are sent by
+Supabase Auth. If **Confirm email** is enabled in Authentication → Providers →
+Email, new users confirm their address before signing in and the sign-up form
+shows a check-inbox notice; disable it for instant sign-up during local
+development. Add `http://localhost:3000` (and your production URL) under
+Authentication → URL Configuration when using email links.
 
 The AI design agent works offline with its built-in planner. To enable the
-optional OpenAI-compatible model provider, create `.env.local`:
+optional OpenAI-compatible model provider, add these to `.env.local` (see
+`.env.example`):
 
 ```bash
 VECTORPILOT_AI_API_KEY=sk-...
@@ -217,6 +269,15 @@ VECTORPILOT_AI_MODEL=gpt-4o-mini                    # optional
 `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_MODEL` are accepted as
 fallbacks. Restart `npm run dev` after changing environment variables.
 
+Documents saved by earlier versions in `.data/documents.json` can be copied into
+an existing Supabase Auth account. The import script needs the server-only
+service-role key in `.env.local` (`SUPABASE_SERVICE_ROLE_KEY` — never expose it
+to the browser):
+
+```bash
+npm run import:documents -- --email you@example.com
+```
+
 ```bash
 npm run build   # production build (Turbopack)
 npm run start   # serve the production build
@@ -225,18 +286,29 @@ npm run lint    # ESLint flat config
 
 ## API
 
-| Method   | Route                 | Purpose                                  |
-| -------- | --------------------- | ---------------------------------------- |
-| `GET`    | `/api/health`         | Request-time health check                |
-| `GET`    | `/api/documents`      | List saved document summaries            |
-| `POST`   | `/api/documents`      | Create or update a document (upsert)     |
-| `GET`    | `/api/documents/[id]` | Load one full document                   |
-| `DELETE` | `/api/documents/[id]` | Delete a document                        |
-| `GET`    | `/api/ai/status`      | Report active AI planner (local/model)   |
-| `POST`   | `/api/ai/plan`        | Turn a prompt + document summary into an AI plan |
+| Method   | Route                 | Auth | Purpose                                  |
+| -------- | --------------------- | ---- | ---------------------------------------- |
+| `GET`    | `/`                   | —    | Public landing page                      |
+| `GET`    | `/login`              | —    | Sign-in / create-account page            |
+| `GET`    | `/editor`             | ✅   | Protected vector studio                  |
+| `POST`   | `/api/auth/signup`    | —    | Create an account and start a session   |
+| `POST`   | `/api/auth/login`     | —    | Sign in and set the session cookie      |
+| `POST`   | `/api/auth/logout`    | —    | Clear the session cookie                 |
+| `GET`    | `/api/auth/session`   | —    | Return the current signed-in user        |
+| `GET`    | `/api/health`         | —    | Request-time health check                |
+| `GET`    | `/api/documents`      | ✅   | List the account's document summaries    |
+| `POST`   | `/api/documents`      | ✅   | Create or update a document (upsert)     |
+| `GET`    | `/api/documents/[id]` | ✅   | Load one full document                   |
+| `DELETE` | `/api/documents/[id]` | ✅   | Delete a document                        |
+| `GET`    | `/api/ai/status`      | ✅   | Report active AI planner (local/model)   |
+| `POST`   | `/api/ai/plan`        | ✅   | Turn a prompt + document summary into an AI plan |
 
-All request-time handlers call `connection()` so they stay request-time under
-Cache Components. Document payloads are validated and normalized in
+Request-time handlers call `connection()` so they stay request-time under Cache
+Components. Page guards use `requireUser()` and API handlers use
+`getApiContext()` / `getApiUser()` with `unauthorizedResponse()` from
+`src/lib/auth/server.ts`. Sessions are verified with Supabase Auth, and document
+queries run through the request-scoped Supabase client so row-level security
+applies. Document payloads are validated and normalized in
 `src/lib/documents/model.ts` before they reach the renderer or storage. AI plan
 requests are length-limited and sanitized, and model responses pass through
 `sanitizeAgentPlan` before the route returns them.
@@ -244,13 +316,20 @@ requests are length-limited and sanitized, and model responses pass through
 ## Project structure
 
 ```
-src/app/page.tsx                    Editor entry point (server component)
+src/app/page.tsx                    Public landing page
+src/app/login/page.tsx              Auth page wrapper (redirects signed-in users)
+src/app/editor/page.tsx             Protected editor entry point
+src/proxy.ts                        Supabase session refresh + /editor redirect
 src/app/api/health/route.ts         Request-time health endpoint
-src/app/api/documents/              List/save + load/delete routes
-src/app/api/ai/                     Plan + status routes for the AI agent
+src/app/api/auth/                   Signup, login, logout and session routes
+src/app/api/documents/              List/save + load/delete routes (auth required)
+src/app/api/ai/                     Plan + status routes for the AI agent (auth required)
+src/components/auth/
+  auth-form.tsx                     Sign-in / create-account form
 src/components/editor/
   editor-shell.tsx                  Layout, shortcuts, unsaved warning
-  toolbar.tsx                       Brand, undo/redo, title, file actions
+  toolbar.tsx                       Brand, undo/redo, title, file actions, account
+  user-menu.tsx                     Signed-in account menu + sign out
   document-title.tsx                Editable name + save status
   document-actions.tsx              New/open/import/save/download controls
   documents-dialog.tsx              Saved documents browser
@@ -286,9 +365,15 @@ src/lib/ai/
   executor.ts                       Applies a validated plan as one undo step
   provider-prompt.ts                Model system prompt + action schema
   server.ts                         Env-configured model + local fallback
+src/lib/auth/
+  types.ts                          Public user type, validation + user mapping
+  server.ts                         Page guards + API auth helpers
+src/lib/supabase/
+  config.ts                         Env config + auth cookie name helper
+  server.ts                         Request-scoped @supabase/ssr server client
 src/lib/documents/
   model.ts                          Shared types + payload validation
-  storage.ts                        Serialized JSON-file storage (server)
+  storage.ts                        Supabase Postgres storage (RLS-scoped)
   actions.ts                        Save/open/delete/download/import actions
   export.ts                         SVG/PNG/PDF/.vectorpilot downloads
   pdf.ts                            Dependency-free vector PDF writer
@@ -298,6 +383,10 @@ src/lib/documents/
 src/lib/ui/
   store.ts                          Dialog UI state
   toast.ts                          Toast store
+supabase/migrations/
+  0001_vectorpilot_documents.sql    documents table + RLS policies
+scripts/
+  import-local-documents.mjs        Legacy .data JSON → Supabase import
 ```
 
 ## Keyboard shortcuts
@@ -340,7 +429,9 @@ src/lib/ui/
 7. **Stage 7 — AI automation** ✅ reviewable AI design plans from prompts,
    offline planner with optional OpenAI-compatible model provider, single-step
    undo apply
-8. **Stage 8 — Accounts**: auth, per-user workspaces, sharing permissions
+8. **Stage 8 — Accounts** ✅ landing page, Supabase Auth sign-up/sign-in,
+   protected studio/API routes and per-account documents in Supabase Postgres
+   with row-level security
 9. **Stage 9 — Delivery**: export presets, component libraries, more file formats
 10. **Stage 10 — Collaboration**: multiplayer presence, comments, version history
 
@@ -390,6 +481,18 @@ src/lib/ui/
   `VECTORPILOT_AI_BASE_URL`, `VECTORPILOT_AI_MODEL`) and runs without a key in local mode.
 - New shapes use the VectorPilot accent (`#FF6B57`) and rounded corners by default;
   tweak them in `src/lib/editor/factories.ts`.
-- The file-backed store is single-process and intended for local development.
-  Use a real database before deploying to a serverless host with a read-only
-  filesystem.
+- Accounts and sessions are provided by Supabase Auth (`@supabase/supabase-js`
+  + `@supabase/ssr`). Passwords never touch VectorPilot storage; the app only
+  reads the verified user and their `full_name` metadata.
+- Documents are stored in the Supabase Postgres `public.documents` table with
+  JSONB columns for artboard/groups/shapes and row-level security policies
+  keyed on `owner_id = auth.uid()`. The API uses the signed-in user's Supabase
+  client, so RLS is enforced in the database as well as in application filters.
+- Configure `.env.local` from `.env.example`; the public Supabase URL and anon
+  key are safe for the browser, while the service-role key is used only by the
+  local import script and must never be exposed to client code.
+- `VECTORPILOT_AUTH_SECRET`/`AUTH_SECRET` and the local `.data/users.json`,
+  `.data/auth-secret` and `.data/documents.json` files are no longer used by the
+  running app. The legacy `.data/documents.json` file can be imported into an
+  existing account with `npm run import:documents -- --email you@example.com`
+  (requires `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`).
