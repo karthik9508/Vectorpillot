@@ -1,9 +1,11 @@
 /**
  * Text layout helpers shared by the canvas, SVG export and PDF export.
  *
- * Text layers store their text plus typography, and the box height is derived
- * from the wrapped lines. Measurement uses the 2D canvas when available so the
- * canvas preview and exports line up; a deterministic character estimate keeps
+ * Text layers store their text plus typography. Artistic text (Corel-style
+ * point text) breaks lines only at newlines and measures its own width, while
+ * paragraph text wraps at the stored box width; height is always derived from
+ * the lines. Measurement uses the 2D canvas when available so the canvas
+ * preview and exports line up; a deterministic character estimate keeps
  * server-side or test environments working.
  */
 
@@ -164,14 +166,34 @@ export function wrapText(
   return lines;
 }
 
-/** Lays out a text layer into wrapped lines and derived metrics. */
+/** Splits artistic text into explicit lines only (no soft wrapping). */
+export function splitArtisticLines(text: string): string[] {
+  return text.replace(/\r\n?/g, "\n").split("\n");
+}
+
+/** True when the layer is Corel-style artistic text that hugs its content. */
+export function isArtisticText(shape: TextShape): boolean {
+  return shape.mode === "artistic";
+}
+
+/**
+ * Lays out a text layer into lines and derived metrics. Artistic text keeps
+ * one line per newline and its width is the widest measured line; paragraph
+ * text wraps at `shape.width`.
+ */
 export function layoutText(shape: TextShape): TextLayout {
   const font = fontCss(shape);
-  const lines = wrapText(shape.text, shape.width, font, shape.fontSize);
+  const artistic = isArtisticText(shape);
+  const lines = artistic
+    ? splitArtisticLines(shape.text)
+    : wrapText(shape.text, shape.width, font, shape.fontSize);
   const lineWidths = lines.map((line) =>
     measureTextWidth(line, font, shape.fontSize),
   );
-
+  const width = artistic
+    ? lineWidths.reduce((widest, value) => Math.max(widest, value), 1)
+    : shape.width;
+  // Extra breathing room above/below caps is already baked into line height.
   const lineHeightPx = shape.fontSize * shape.lineHeight;
   // Centre the glyphs in each line box so the textarea overlay matches.
   const baselineOffset =
@@ -181,7 +203,7 @@ export function layoutText(shape: TextShape): TextLayout {
     lines,
     lineWidths,
     lineHeightPx,
-    width: shape.width,
+    width,
     height: Math.max(1, lines.length) * lineHeightPx,
     baselineOffset,
   };
@@ -189,11 +211,13 @@ export function layoutText(shape: TextShape): TextLayout {
 
 /** The box bounds of a text layer (height is derived from the content). */
 export function textBounds(shape: TextShape): Bounds {
+  const layout = layoutText(shape);
+
   return {
     x: shape.x,
     y: shape.y,
-    width: shape.width,
-    height: layoutText(shape).height,
+    width: layout.width,
+    height: layout.height,
   };
 }
 

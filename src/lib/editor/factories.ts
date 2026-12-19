@@ -25,6 +25,7 @@ import type {
   QrModuleShape,
   Shape,
   ShapeType,
+  TextMode,
   TextShape,
 } from "./types";
 
@@ -277,11 +278,17 @@ export function createQrShape(
   };
 }
 
-/** Creates an empty text layer whose box starts at `point`. */
+/** Creates an empty text layer anchored at `point`. New text is artistic
+ * (point text that hugs its content) unless `mode: "paragraph"` is passed. */
 export function createTextShape(
   point: Point,
   name: string,
-  options: { width?: number; text?: string; id?: string } = {},
+  options: {
+    width?: number;
+    text?: string;
+    id?: string;
+    mode?: TextMode;
+  } = {},
 ): TextShape {
   return {
     id: options.id ?? newId(),
@@ -290,6 +297,7 @@ export function createTextShape(
     x: point.x,
     y: point.y,
     width: Math.max(24, options.width ?? DEFAULT_TEXT_WIDTH),
+    mode: options.mode ?? "artistic",
     text: options.text ?? "",
     fontSize: DEFAULT_TEXT_SIZE,
     fontFamily: DEFAULT_TEXT_FONT,

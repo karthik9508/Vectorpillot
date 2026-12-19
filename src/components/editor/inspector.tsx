@@ -58,11 +58,12 @@ import {
   formatSizeLabel,
   formatUnitValue,
   fromUnitValue,
+  type Unit,
 } from "@/lib/editor/page-presets";
 import {
   useEditorStore,
 } from "@/lib/editor/store";
-import { TEXT_FONT_OPTIONS } from "@/lib/editor/text";
+import { TEXT_FONT_OPTIONS, layoutText } from "@/lib/editor/text";
 import type {
   BarcodeFormat,
   BarcodeShape,
@@ -74,6 +75,7 @@ import type {
   ShapePatch,
   ShapeType,
   TextAlign,
+  TextMode,
   TextShape,
 } from "@/lib/editor/types";
 import { useUiStore } from "@/lib/ui/store";
@@ -673,6 +675,7 @@ function TextLayout({
 }) {
   const bounds = shapeBounds(shape);
   const unit = useEditorStore((state) => state.unit);
+  const artistic = shape.mode === "artistic";
 
   return (
     <div className="grid grid-cols-2 gap-2">
@@ -686,28 +689,50 @@ function TextLayout({
         value={shape.y}
         onCommit={(value) => commit({ y: value })}
       />
-      <LengthField
-        label="W"
-        value={shape.width}
-        onCommit={(value) => commit({ width: Math.max(24, value) })}
+      {artistic ? (
+        <DerivedField
+          label="W"
+          value={bounds.width}
+          unit={unit}
+          title="Artistic text width follows its content"
+        />
+      ) : (
+        <LengthField
+          label="W"
+          value={shape.width}
+          onCommit={(value) => commit({ width: Math.max(24, value) })}
+        />
+      )}
+      <DerivedField
+        label="H"
+        value={bounds.height}
+        unit={unit}
+        title={
+          artistic
+            ? "Artistic text height follows its lines"
+            : "Height follows the wrapped text"
+        }
       />
-      <div
-        className="flex items-center gap-1.5 rounded-lg border border-white/5 bg-white/[0.03] px-2 py-1.5"
-        title="Height follows the wrapped text"
-      >
-        <span className="w-4 shrink-0 text-[10px] font-medium uppercase tracking-wide text-zinc-500">
-          H
-        </span>
-        <span className="min-w-0 flex-1 text-right text-xs font-medium tabular-nums text-zinc-400">
-          {formatUnitValue(bounds.height, unit)}
-        </span>
-        <span className="w-4 shrink-0 text-[9px] font-medium text-zinc-500">
-          {unit}
-        </span>
-      </div>
     </div>
   );
 }
+
+const TEXT_MODES: {
+  value: TextMode;
+  label: string;
+  title: string;
+}[] = [
+  {
+    value: "artistic",
+    label: "Artistic",
+    title: "Artistic text — hugs and grows with what you type",
+  },
+  {
+    value: "paragraph",
+    label: "Paragraph",
+    title: "Paragraph text — wraps inside a text frame",
+  },
+];
 
 const TEXT_ALIGNS: { value: TextAlign; label: string; icon: LucideIcon }[] = [
   { value: "left", label: "Align left", icon: AlignLeft },
@@ -738,6 +763,18 @@ function TextProperties({
   )
     ? shape.fontFamily
     : TEXT_FONT_OPTIONS[0].stack;
+  const layout = layoutText(shape);
+  const setMode = (mode: TextMode) => {
+    if (mode === shape.mode) return;
+
+    // Switching to a paragraph frame starts from the artistic width so the
+    // current line breaks survive; switching back lets the lines grow freely.
+    if (mode === "paragraph") {
+      commit({ mode, width: Math.max(24, Math.ceil(layout.width)) });
+    } else {
+      commit({ mode });
+    }
+  };
 
   return (
     <Section title="Typography">
@@ -753,6 +790,43 @@ function TextProperties({
           className="w-full resize-y rounded-lg border border-white/5 bg-white/[0.03] px-2 py-1.5 text-xs leading-relaxed text-zinc-100 outline-none transition-colors focus:border-[#ff6b57]/60"
         />
       </label>
+
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+          <span>Text type</span>
+          <div
+            role="group"
+            aria-label="Text type"
+            className="flex overflow-hidden rounded-lg border border-white/5"
+          >
+            {TEXT_MODES.map((option) => {
+              const active = shape.mode === option.value;
+
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => setMode(option.value)}
+                  title={option.title}
+                  aria-pressed={active}
+                  className={`px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    active
+                      ? "bg-[#ff6b57] text-white"
+                      : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <p className="text-[10px] leading-relaxed text-zinc-500">
+          {shape.mode === "artistic"
+            ? "Grows with what you type; press Enter for a new line."
+            : "Wraps inside the frame width; drag a side handle to reflow."}
+        </p>
+      </div>
 
       <label className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
         <span>Font</span>
@@ -1196,6 +1270,36 @@ function LengthField({
         {unit}
       </span>
     </label>
+  );
+}
+
+/** Read-only measurement shown in the editor's chosen size unit. */
+function DerivedField({
+  label,
+  value,
+  unit,
+  title,
+}: {
+  label: string;
+  value: number;
+  unit: Unit;
+  title?: string;
+}) {
+  return (
+    <div
+      className="flex items-center gap-1.5 rounded-lg border border-white/5 bg-white/[0.03] px-2 py-1.5"
+      title={title}
+    >
+      <span className="w-4 shrink-0 text-[10px] font-medium uppercase tracking-wide text-zinc-500">
+        {label}
+      </span>
+      <span className="min-w-0 flex-1 text-right text-xs font-medium tabular-nums text-zinc-400">
+        {formatUnitValue(value, unit)}
+      </span>
+      <span className="w-4 shrink-0 text-[9px] font-medium text-zinc-500">
+        {unit}
+      </span>
+    </div>
   );
 }
 

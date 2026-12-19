@@ -241,7 +241,9 @@ function applyCreate(action: AgentAction, createdIds: string[], setLast: (id: st
     const base = createTextShape(
       { x, y },
       action.name ?? nextShapeName(shapes, "text"),
-      { width, text: action.text },
+      // AI text plans position and align against an explicit wrap width, so
+      // keep them as paragraph frames.
+      { width, text: action.text, mode: "paragraph" },
     );
     const shape: Shape = {
       ...base,

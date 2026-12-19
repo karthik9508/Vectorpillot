@@ -47,6 +47,11 @@ export type QrModuleShape = "square" | "rounded" | "dots";
 
 export type TextAlign = "left" | "center" | "right";
 export type FontSlant = "normal" | "italic";
+/**
+ * Artistic text is Corel-style point text: its box hugs the typed lines and
+ * grows as you type. Paragraph text wraps inside the fixed frame `width`.
+ */
+export type TextMode = "artistic" | "paragraph";
 
 export type Point = {
   x: number;
@@ -154,15 +159,17 @@ export type ImageShape = BaseShape & {
 };
 
 /**
- * A text layer. The box width controls wrapping; the box height is derived
- * from the wrapped lines and line height, so text always auto-sizes vertically.
+ * A text layer. Artistic layers (the default for new text) measure their box
+ * from the typed lines, with line breaks only at Enter. Paragraph layers wrap
+ * at `width`; either way the height is derived from the lines and line height.
  */
 export type TextShape = BaseShape & {
   type: "text";
   x: number;
   y: number;
-  /** Wrap width in world units. */
+  /** Wrap width for paragraph text; artistic text measures its own width. */
   width: number;
+  mode: TextMode;
   text: string;
   fontSize: number;
   fontFamily: string;
@@ -238,6 +245,7 @@ export type ShapePatch = Partial<{
   y2: number;
   nodes: PathNode[];
   closed: boolean;
+  mode: TextMode;
   text: string;
   fontSize: number;
   fontFamily: string;

@@ -101,7 +101,7 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 
 - App-level documents use camelCase (`ownerId`, `createdAt`) and map to
   snake_case columns in `storage.ts`.
-- `DOCUMENT_VERSION` is 3. `parseDocumentInput()` in
+- `DOCUMENT_VERSION` is 4. `parseDocumentInput()` in
   `src/lib/documents/model.ts` validates and normalizes every payload
   (limits: 10,000 shapes, 4,000 path nodes, 20,000 text characters, 32 MB image
   data URLs, ±1,000,000 coordinates, 120-character names).
@@ -134,6 +134,14 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 - Geometry is always stored in pixels at 96 DPI. Use `formatUnitValue`,
   `formatSizeLabel`, `fromUnitValue` and `toPixels` from `page-presets.ts` to
   convert at the UI boundary; never persist converted values.
+- Text layers have `mode: "artistic" | "paragraph"`. New text from a click
+  (and imported SVG `<text>`) is artistic: lines break only at newlines, the
+  width is measured from the content in `layoutText()`, and bounds/selection
+  hug the glyphs. Dragging with the Text tool creates a paragraph frame that
+  wraps at `shape.width`; legacy documents without `mode` sanitize to paragraph.
+  Both modes share `layoutText`, `textLineX` and `textLineY` across the canvas,
+  SVG/PDF export and the size badges. AI `create-text` actions stay paragraph
+  because their alignment and placement assume an explicit wrap width.
 - Preserve existing behavior when touching the editor: undo/redo, groups,
   snapping, alignment/distribution, page setup, barcodes/QR, text editing,
   exports and `.coral` / `.vectorpilot` compatibility.

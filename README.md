@@ -24,6 +24,12 @@ Postgres with row-level security.
 - **Pen tool**: click to place anchors, click-drag to pull out mirrored Bézier
   handles, click the first anchor to close the contour, `Enter` or double-click
   to finish an open path, `Esc` to cancel
+- **Live size badges**: the `W × H` badge follows the drag while drawing any
+  shape, text or code (and while drawing with pen/pencil), and stays on the
+  current selection (single or multi) as it moves or resizes. A unit dropdown
+  in the top toolbar switches between `px`, `mm`, `cm` and `in` for badges,
+  inspector layout fields, status bar readouts and page setup; the choice is
+  remembered as an editor preference and never saved into documents
 - **Pencil tool**: draw freehand strokes that are simplified and smoothed into
   cubic curves automatically
 - **Polygon / Star**: drag a bounding box to create a regular six-sided polygon
@@ -51,19 +57,26 @@ Postgres with row-level security.
 
 ### Text (Stage 5)
 
-- **Text tool** (`T`): click to place an auto-width text box, or drag to set the
-  wrap width; the caret appears immediately and the tool snaps back to Select
+- **Text tool** (`T`): click to place **artistic text** (Corel-style point text
+  that hugs and grows with what you type), or drag to draw a **paragraph text**
+  frame that wraps at its width; the caret appears immediately and the tool
+  snaps back to Select
 - Double-click any text layer to edit it inline with a real textarea overlay that
   matches the canvas typography; `Esc` or `Ctrl/⌘ Enter` finishes, and empty
   boxes are discarded
-- Text wraps at the box width (long words break), and the box height auto-sizes
-  from the wrapped lines and line height
-- Typography panel: content, font family (sans/serif/mono), size, weight, italic,
-  left/center/right alignment, line height and text color
-- Resize handles reflow the wrap width; dragging vertically scales the type
+- Artistic text breaks lines only at Enter, its selection box and size badge
+  hug the measured glyphs, and it grows live while you type; paragraph text
+  wraps at the frame width (long words break) and its height follows the lines
+- Typography panel: content, **Text type** (`Artistic` / `Paragraph`), font
+  family (sans/serif/mono), size, weight, italic, left/center/right alignment,
+  line height and text color
+- Resize handles on paragraph text reflow the wrap width; on artistic text a
+  vertical handle scales the type size and a side handle scales the text through
+  its width
 - Text exports as native `<text>` elements in SVG and as selectable text in PDF
   (mapped to the base-14 Helvetica/Times/Courier fonts), and imports from SVG
-  `<text>` elements with transforms, anchors and font attributes baked in
+  `<text>` elements as artistic text with transforms, anchors and font
+  attributes baked in
 
 ### Groups, alignment & snapping (Stage 5)
 
@@ -450,6 +463,9 @@ scripts/
 - Text layers store their content and typography rather than outlines: SVG keeps
   editable `<text>` elements, and PDF uses the built-in Helvetica, Times and
   Courier families (chosen from the font stack and weight/italic settings).
+  `mode: "artistic"` layers measure their width from the typed lines (only
+  newlines break lines); `mode: "paragraph"` layers wrap at `width`. Legacy
+  documents without `mode` load as paragraph text so their layout is unchanged.
 - Groups are membership on the flat shape list (`groupId`) rather than a second
   tree: rendering and export still walk shapes in z-order, while the editor
   expands a group click into a multi-selection.
@@ -462,8 +478,9 @@ scripts/
 - `qrcode-generator` only supplies the QR matrix; all layout, quiet zones,
   colors, captions and module shapes are handled by VectorPilot's shared geometry.
 - The workspace colour (dark, grey or light) is stored in `localStorage` under
-  `vectorpilot:canvas-theme`; it changes only the editor chrome around the artboard,
-  so saved documents and exports stay identical across themes.
+  `vectorpilot:canvas-theme` and the size unit under `vectorpilot:size-unit`;
+  they change only the editor chrome and readouts, so saved documents and
+  exports stay identical across themes and units.
 - The artboard size drives every export: SVG uses the page as its `viewBox`,
   PNG renders at 2× the page (capped at 4096 px), and PDF uses the page size in
   points (72 DPI). Bulk PDFs share resources across pages and repeat the

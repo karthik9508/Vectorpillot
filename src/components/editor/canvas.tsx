@@ -752,8 +752,11 @@ export function Canvas() {
           : start;
 
         state.checkpoint();
+        // Corel-style text: a click drops artistic point text that hugs what
+        // you type; a drag draws a paragraph frame that wraps at its width.
         const shape = createTextShape(point, nextShapeName(state.shapes, "text"), {
           width: isDrag ? Math.max(80, Math.abs(current.x - start.x)) : undefined,
+          mode: isDrag ? "paragraph" : "artistic",
         });
         state.addShape(shape);
         state.selectShape(shape.id);
@@ -1062,9 +1065,13 @@ export function Canvas() {
   const hasCreationBadge =
     creationBounds !== null &&
     (creationBounds.width > 0 || creationBounds.height > 0);
+  const emptyArtisticEditor =
+    editingShape?.type === "text" &&
+    editingShape.mode === "artistic" &&
+    editingShape.text === "";
   const hasSelectionBadge =
     !creationBounds &&
-    !editingId &&
+    !emptyArtisticEditor &&
     selectionBounds !== null &&
     (selectionBounds.width > 0 || selectionBounds.height > 0);
 
@@ -1633,11 +1640,26 @@ function TextEditor({
   const zoom = viewport.zoom;
   const fontSize = Math.max(8, shape.fontSize * zoom);
   const lineHeight = Math.max(shape.lineHeight, 1) * fontSize;
+  const artistic = shape.mode === "artistic";
+  // Artistic text grows with the typed lines; the small extra width keeps the
+  // caret visible without shifting centred or right-aligned text.
+  const caretRoom = artistic ? fontSize * 0.4 : 0;
+  const boxWidth = artistic
+    ? Math.max(layout.width * zoom, fontSize * 0.5) + caretRoom
+    : Math.max(shape.width * zoom, fontSize);
+  const alignOffset = artistic
+    ? shape.align === "center"
+      ? -caretRoom / 2
+      : shape.align === "right"
+        ? -caretRoom
+        : 0
+    : 0;
 
   return (
     <textarea
       ref={textareaRef}
       value={value}
+      wrap={artistic ? "off" : "soft"}
       onChange={(event) => change(event.target.value)}
       onBlur={finish}
       onKeyDown={(event) => {
@@ -1661,9 +1683,9 @@ function TextEditor({
       aria-label="Edit text"
       className="absolute m-0 appearance-none border-0 bg-transparent p-0 outline-none"
       style={{
-        left: viewport.x + shape.x * zoom,
+        left: viewport.x + shape.x * zoom + alignOffset,
         top: viewport.y + shape.y * zoom,
-        width: Math.max(shape.width * zoom, fontSize),
+        width: boxWidth,
         height: Math.max(layout.height * zoom, lineHeight),
         fontFamily: shape.fontFamily,
         fontSize,
@@ -1675,8 +1697,8 @@ function TextEditor({
         caretColor: "#ff6b57",
         resize: "none",
         overflow: "hidden",
-        whiteSpace: "pre-wrap",
-        overflowWrap: "break-word",
+        whiteSpace: artistic ? "pre" : "pre-wrap",
+        overflowWrap: artistic ? "normal" : "break-word",
         outline: "1px dashed rgba(255, 107, 87, 0.9)",
         outlineOffset: 2,
       }}

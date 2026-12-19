@@ -779,6 +779,7 @@ export function parseSvgArtwork(
           x: round(boxX),
           y: round(origin.y - baseline),
           width: Math.max(24, round(measured + 2)),
+          mode: "artistic",
           text: content,
           fontSize: round(fontSize),
           fontFamily,

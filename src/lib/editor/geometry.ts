@@ -193,7 +193,23 @@ export function geometryPatch(shape: Shape): ShapePatch {
  */
 export function resizeShapeToBounds(shape: Shape, bounds: Bounds): ShapePatch {
   if (shape.type === "text") {
-    // Width reflows the text; height scales the type size.
+    if (shape.mode === "artistic") {
+      const from = textBounds(shape);
+      const scaleY = from.height > 0 ? bounds.height / from.height : 1;
+      const scaleX = from.width > 0 ? bounds.width / from.width : 1;
+      // Vertical dragging sets the type size; a side handle scales the text
+      // through its width so every handle affects artistic text. The width
+      // itself is always measured from the content.
+      const scale = Math.abs(scaleY - 1) > 0.001 ? scaleY : scaleX;
+
+      return {
+        x: bounds.x,
+        y: bounds.y,
+        fontSize: clamp(shape.fontSize * scale, 4, 500),
+      };
+    }
+
+    // Width reflows the paragraph; height scales the type size.
     const from = textBounds(shape);
     const scaleY = from.height > 0 ? bounds.height / from.height : 1;
 

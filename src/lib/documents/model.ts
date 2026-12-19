@@ -25,9 +25,10 @@ import type {
   PathNode,
   Shape,
   ShapeType,
+  TextMode,
 } from "@/lib/editor/types";
 
-export const DOCUMENT_VERSION = 3;
+export const DOCUMENT_VERSION = 4;
 export const MAX_SHAPES = 10000;
 
 /** A document as stored by the VectorPilot API. */
@@ -294,6 +295,12 @@ export function sanitizeShape(
       source.align === "center" || source.align === "right"
         ? source.align
         : "left";
+    // Legacy documents and .coral files pre-date artistic text; keep their
+    // wrapped boxes by defaulting to paragraph mode.
+    const mode: TextMode =
+      source.mode === "artistic" || source.mode === "paragraph"
+        ? source.mode
+        : "paragraph";
 
     return {
       ...base,
@@ -301,6 +308,7 @@ export function sanitizeShape(
       x: finite(source.x, 0),
       y: finite(source.y, 0),
       width: Math.max(24, finite(source.width, 320)),
+      mode,
       text:
         typeof source.text === "string"
           ? source.text.slice(0, MAX_TEXT_LENGTH)
