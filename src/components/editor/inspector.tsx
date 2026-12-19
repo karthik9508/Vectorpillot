@@ -1,6 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import {
+  useMemo,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import {
   AlignCenter,
   AlignHorizontalJustifyCenter,
@@ -78,6 +82,7 @@ import type {
   TextMode,
   TextShape,
 } from "@/lib/editor/types";
+import { useContextMenuStore } from "@/lib/ui/context-menu";
 import { useUiStore } from "@/lib/ui/store";
 
 const SHAPE_ICONS: Record<ShapeType, LucideIcon> = {
@@ -109,6 +114,11 @@ const SHORTCUTS: [string, string][] = [
   ["Shift-click", "Add to selection"],
   ["Ctrl/⌘ G", "Group selection"],
   ["Ctrl/⌘ ⇧ G", "Ungroup selection"],
+  ["Ctrl/⌘ C / X / V", "Copy, cut, paste"],
+  ["Ctrl/⌘ D", "Duplicate selection"],
+  ["Ctrl/⌘ A", "Select all layers"],
+  ["Ctrl/⌘ [ / ]", "Send back / bring forward"],
+  ["Right-click", "Canvas & layer actions"],
   ["Ctrl/⌘ S", "Save design"],
   ["Ctrl/⌘ O", "Open document"],
   ["Ctrl/⌘ Z", "Undo"],
@@ -1423,6 +1433,23 @@ function LayersPanel() {
     (shape) => shape.groupId && selectedIds.includes(shape.id),
   );
 
+  const openShapeMenu = (
+    event: ReactMouseEvent<HTMLElement>,
+    shapeId: string,
+    select: () => void,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const state = useEditorStore.getState();
+    if (!state.selectedIds.includes(shapeId)) select();
+    useContextMenuStore
+      .getState()
+      .openContextMenu(event.clientX, event.clientY, {
+        kind: "shape",
+        shapeId,
+      });
+  };
+
   const toggleExpanded = (id: string) => {
     setExpanded((current) => {
       const next = new Set(current);
@@ -1479,6 +1506,11 @@ function LayersPanel() {
                   shape={entry.shape}
                   selected={selectedIds.includes(entry.shape.id)}
                   onSelect={() => selectShape(entry.shape.id)}
+                  onContextMenu={(event) =>
+                    openShapeMenu(event, entry.shape.id, () =>
+                      selectShape(entry.shape.id),
+                    )
+                  }
                   onToggleVisibility={() => toggleVisibility(entry.shape.id)}
                 />
               );
@@ -1494,6 +1526,11 @@ function LayersPanel() {
             return (
               <li key={`group-${group.id}`} className="space-y-0.5">
                 <div
+                  onContextMenu={(event) =>
+                    openShapeMenu(event, members[0]?.id ?? "", () =>
+                      selectShapes(members.map((shape) => shape.id)),
+                    )
+                  }
                   className={`group flex items-center gap-0.5 rounded-lg pr-1 transition-colors ${
                     allSelected ? "bg-[#ff6b57]/10" : "hover:bg-white/[0.04]"
                   }`}
@@ -1572,6 +1609,11 @@ function LayersPanel() {
                         selected={selectedIds.includes(shape.id)}
                         indented
                         onSelect={() => selectShape(shape.id)}
+                        onContextMenu={(event) =>
+                          openShapeMenu(event, shape.id, () =>
+                            selectShape(shape.id),
+                          )
+                        }
                         onToggleVisibility={() => toggleVisibility(shape.id)}
                       />
                     ))}
@@ -1591,18 +1633,21 @@ function LayerShapeRow({
   selected,
   indented = false,
   onSelect,
+  onContextMenu,
   onToggleVisibility,
 }: {
   shape: Shape;
   selected: boolean;
   indented?: boolean;
   onSelect: () => void;
+  onContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
   onToggleVisibility: () => void;
 }) {
   const Icon = SHAPE_ICONS[shape.type];
 
   return (
     <li
+      onContextMenu={onContextMenu}
       className={`group flex items-center gap-1 rounded-lg pr-1 transition-colors ${
         selected ? "bg-[#ff6b57]/10" : "hover:bg-white/[0.04]"
       }`}

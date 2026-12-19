@@ -126,6 +126,13 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 - Use `checkpoint()` before a single user-visible mutation, and
   `runHistoryBatch()` when one action mutates several times (AI apply, bulk code
   insert, page setup) so it undoes as one step.
+- Right-click belongs to the studio: `editor-shell.tsx` suppresses the browser
+  menu except inside real text fields, `canvas.tsx` opens the custom menu for
+  shapes and empty canvas, and layer rows in `inspector.tsx` reuse it. The menu
+  lives in `context-menu.tsx` and is driven by `src/lib/ui/context-menu.ts`;
+  clipboard/duplicate/z-order actions are store methods so shortcuts
+  (`Ctrl/⌘ C/X/V/D/A`, `[`/`]`) and menu items stay in sync. The internal
+  clipboard is never saved into documents.
 - Workspace theme (dark/grey/light) and the size unit (px/mm/cm/in) are editor
   preferences stored in `localStorage`; they must never be saved into documents
   or exports. The unit drives the on-canvas size badges (shown while drawing a

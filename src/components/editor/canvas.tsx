@@ -1,6 +1,9 @@
 "use client";
 
-import type { PointerEvent as ReactPointerEvent } from "react";
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+} from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createBarcodeShape,
@@ -58,6 +61,10 @@ import {
 import {
   useEditorStore,
 } from "@/lib/editor/store";
+import {
+  EDIT_SHAPE_EVENT,
+  useContextMenuStore,
+} from "@/lib/ui/context-menu";
 import {
   layoutText,
   textLineX,
@@ -377,6 +384,29 @@ export function Canvas() {
     setEditingId(null);
   };
 
+  // The context menu asks the canvas to edit a text, barcode or QR layer inline.
+  useEffect(() => {
+    const onEditShape = (event: Event) => {
+      const shapeId = (event as CustomEvent<string>).detail;
+      const state = useEditorStore.getState();
+      const shape = state.shapes.find((item) => item.id === shapeId);
+      if (!shape) return;
+      if (
+        shape.type !== "text" &&
+        shape.type !== "barcode" &&
+        shape.type !== "qr"
+      ) {
+        return;
+      }
+
+      state.selectShape(shape.id);
+      setEditingId(shape.id);
+    };
+
+    window.addEventListener(EDIT_SHAPE_EVENT, onEditShape);
+    return () => window.removeEventListener(EDIT_SHAPE_EVENT, onEditShape);
+  }, []);
+
   const handleCanvasPointerDown = (
     event: ReactPointerEvent<SVGSVGElement>,
   ) => {
@@ -449,6 +479,56 @@ export function Canvas() {
       interactionRef.current = { kind: "draw" };
       updateDraft({ type: state.tool, start: point, current: point });
     }
+  };
+
+  const handleCanvasContextMenu = (
+    event: ReactMouseEvent<SVGSVGElement>,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const state = useEditorStore.getState();
+    const element = event.target instanceof Element ? event.target : null;
+
+    // Right-clicking a selection handle should target the selection, not clear it.
+    if (element?.closest("[data-selection-overlay]")) {
+      const firstSelected = state.shapes.find((shape) =>
+        state.selectedIds.includes(shape.id),
+      );
+      if (firstSelected) {
+        useContextMenuStore
+          .getState()
+          .openContextMenu(event.clientX, event.clientY, {
+            kind: "shape",
+            shapeId: firstSelected.id,
+          });
+        return;
+      }
+    }
+
+    if (state.selectedIds.length > 0) state.selectShape(null);
+    useContextMenuStore
+      .getState()
+      .openContextMenu(event.clientX, event.clientY, { kind: "canvas" });
+  };
+
+  const handleShapeContextMenu = (
+    event: ReactMouseEvent<SVGGElement>,
+    shape: Shape,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const state = useEditorStore.getState();
+    if (!state.selectedIds.includes(shape.id)) {
+      state.selectShape(shape.id, event.shiftKey);
+    }
+
+    useContextMenuStore
+      .getState()
+      .openContextMenu(event.clientX, event.clientY, {
+        kind: "shape",
+        shapeId: shape.id,
+      });
   };
 
   const handleShapePointerDown = (
@@ -1093,6 +1173,7 @@ export function Canvas() {
         className="absolute inset-0 h-full w-full touch-none select-none"
         style={{ cursor }}
         onPointerDown={handleCanvasPointerDown}
+        onContextMenu={handleCanvasContextMenu}
         onPointerMove={handlePointerMove}
         onPointerUp={finishInteraction}
         onPointerCancel={cancelInteraction}
@@ -1142,6 +1223,7 @@ export function Canvas() {
               interactive={pointerInteractive}
               editing={shape.id === editingId}
               onPointerDown={handleShapePointerDown}
+              onContextMenu={handleShapeContextMenu}
               onTextEdit={beginShapeEditing}
             />
           ))}
@@ -1275,6 +1357,7 @@ function ShapeView({
   interactive,
   editing,
   onPointerDown,
+  onContextMenu,
   onTextEdit,
 }: {
   shape: Shape;
@@ -1283,6 +1366,10 @@ function ShapeView({
   editing: boolean;
   onPointerDown: (
     event: ReactPointerEvent<SVGGElement>,
+    shape: Shape,
+  ) => void;
+  onContextMenu: (
+    event: ReactMouseEvent<SVGGElement>,
     shape: Shape,
   ) => void;
   onTextEdit: (shape: Shape) => void;
@@ -1304,6 +1391,7 @@ function ShapeView({
         cursor: interactive ? "move" : undefined,
       }}
       onPointerDown={(event) => onPointerDown(event, shape)}
+      onContextMenu={(event) => onContextMenu(event, shape)}
       onDoubleClick={
         interactive &&
         (shape.type === "text" ||
@@ -1845,7 +1933,7 @@ function SelectionOverlay({
 
   if (shape.type === "line") {
     return (
-      <g>
+      <g data-selection-overlay="">
         <rect
           x={bounds.x}
           y={bounds.y}
@@ -1907,7 +1995,7 @@ function SelectionOverlay({
   ];
 
   return (
-    <g>
+    <g data-selection-overlay="">
       <rect
         x={bounds.x}
         y={bounds.y}
@@ -2009,7 +2097,7 @@ function MultiSelectionOverlay({
   const hitSize = 22 / zoom;
 
   return (
-    <g>
+    <g data-selection-overlay="">
       {shapes.map((shape) => {
         const shapeBox = shapeBounds(shape);
 

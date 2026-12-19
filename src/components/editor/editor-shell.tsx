@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type MouseEvent as ReactMouseEvent } from "react";
 import type { AuthUser } from "@/lib/auth/types";
 import { saveCurrentDocument } from "@/lib/documents/actions";
 import { useEditorStore } from "@/lib/editor/store";
+import { useContextMenuStore } from "@/lib/ui/context-menu";
 import { useUiStore } from "@/lib/ui/store";
 import { AiAgentDialog } from "./ai-agent-dialog";
 import { BulkCodesDialog } from "./bulk-codes-dialog";
 import { Canvas } from "./canvas";
+import { ContextMenu } from "./context-menu";
 import { DocumentsDialog } from "./documents-dialog";
 import { Inspector } from "./inspector";
 import { PageSetupDialog } from "./page-setup-dialog";
@@ -20,8 +22,28 @@ export function EditorShell({ user }: { user: AuthUser }) {
   useEditorShortcuts();
   useUnsavedWarning();
 
+  /**
+   * The studio owns right-click: canvas, shapes and layers open the custom
+   * context menu, other chrome suppresses the browser menu, and real text
+   * fields keep the native menu for copy/paste.
+   */
+  const handleContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest("input, textarea, select, [contenteditable='true']")
+    ) {
+      return;
+    }
+    event.preventDefault();
+    useContextMenuStore.getState().closeContextMenu();
+  };
+
   return (
-    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-[#0b0d11] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-zinc-200">
+    <div
+      className="flex h-dvh min-h-0 flex-col overflow-hidden bg-[#0b0d11] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-zinc-200"
+      onContextMenu={handleContextMenu}
+    >
       <Toolbar user={user} />
       <div className="flex min-h-0 flex-1">
         <ToolRail />
@@ -35,6 +57,7 @@ export function EditorShell({ user }: { user: AuthUser }) {
       <PageSetupDialog />
       <BulkCodesDialog />
       <AiAgentDialog />
+      <ContextMenu />
       <Toaster />
     </div>
   );
@@ -95,6 +118,56 @@ function useEditorShortcuts() {
       if (mod && key === "y") {
         event.preventDefault();
         state.redo();
+        return;
+      }
+
+      if (mod && key === "a") {
+        event.preventDefault();
+        state.selectAll();
+        return;
+      }
+
+      if (mod && key === "c") {
+        if (state.selectedIds.length > 0) {
+          event.preventDefault();
+          state.copySelected();
+        }
+        return;
+      }
+
+      if (mod && key === "x") {
+        if (state.selectedIds.length > 0) {
+          event.preventDefault();
+          state.cutSelected();
+        }
+        return;
+      }
+
+      if (mod && key === "v") {
+        if (state.clipboard && state.clipboard.shapes.length > 0) {
+          event.preventDefault();
+          state.pasteClipboard();
+        }
+        return;
+      }
+
+      if (mod && key === "d") {
+        event.preventDefault();
+        state.duplicateSelected();
+        return;
+      }
+
+      if (mod && event.code === "BracketRight") {
+        event.preventDefault();
+        if (event.shiftKey) state.bringToFront();
+        else state.bringForward();
+        return;
+      }
+
+      if (mod && event.code === "BracketLeft") {
+        event.preventDefault();
+        if (event.shiftKey) state.sendToBack();
+        else state.sendBackward();
         return;
       }
 

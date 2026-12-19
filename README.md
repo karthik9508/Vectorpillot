@@ -45,6 +45,13 @@ Postgres with row-level security.
 - Layer list with visibility toggles and nested group rows; rename layers from
   the properties panel
 - Undo / redo history (60 steps) for canvas edits
+- Custom right-click context menu (the browser menu is suppressed outside text
+  fields): shapes and layer rows offer cut/copy/paste, duplicate, delete,
+  z-order (bring to front/forward, send backward/to back), group/ungroup and
+  inline text/code editing; empty canvas offers paste, select all, undo/redo,
+  fit artboard, actual size, page setup, AI agent and bulk codes
+- Clipboard and ordering shortcuts: `Ctrl/⌘ C/X/V/D`, `Ctrl/⌘ A` select all,
+  `Ctrl/⌘ ]` / `[` bring forward / send backward (add `Shift` for front/back)
 
 ### Workspace appearance
 
@@ -358,6 +365,7 @@ src/components/editor/
   toaster.tsx                       Action feedback toasts
   tool-rail.tsx                     Tool switcher with grouped drawing menu
   canvas.tsx                        SVG canvas, pointer interactions, overlays
+  context-menu.tsx                  Right-click menu (clipboard, ordering, canvas)
   inspector.tsx                     Properties, layers, shortcuts reference
   status-bar.tsx                    Tool, cursor, layer count, zoom controls
 src/lib/editor/
@@ -401,6 +409,7 @@ src/lib/documents/
   import-svg.ts                     SVG parser → editor shapes
 src/lib/ui/
   store.ts                          Dialog UI state
+  context-menu.ts                   Right-click menu position/target state
   toast.ts                          Toast store
 supabase/migrations/
   0001_vectorpilot_documents.sql    documents table + RLS policies
@@ -424,6 +433,11 @@ scripts/
 | `0` / `1`              | Fit artboard / 100%             |
 | `+` / `-`              | Zoom in / out                   |
 | `Shift` + click        | Add/remove a layer from selection |
+| `Ctrl/⌘ A`             | Select all layers               |
+| `Ctrl/⌘ C` / `X` / `V` | Copy / cut / paste layers       |
+| `Ctrl/⌘ D`             | Duplicate selection             |
+| `Ctrl/⌘ ]` / `[`       | Bring forward / send backward   |
+| `Ctrl/⌘ ⇧ ]` / `[`     | Bring to front / send to back   |
 | `Ctrl/⌘ G`             | Group selection                 |
 | `Ctrl/⌘ ⇧ G`           | Ungroup selection               |
 | `Ctrl/⌘ S`             | Save document                   |

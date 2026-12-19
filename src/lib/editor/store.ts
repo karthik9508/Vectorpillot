@@ -46,6 +46,11 @@ type ViewportSize = {
 
 export type SaveState = "idle" | "saving" | "saved" | "error";
 
+type ShapeClipboard = {
+  shapes: Shape[];
+  groups: Group[];
+};
+
 export type StoredDocument = {
   id: string;
   name: string;
@@ -72,6 +77,8 @@ export type EditorState = {
   unit: Unit;
   past: DocumentSnapshot[];
   future: DocumentSnapshot[];
+  /** Internal copy buffer for shapes (never saved into documents). */
+  clipboard: ShapeClipboard | null;
 
   documentId: string | null;
   documentName: string;
@@ -89,6 +96,15 @@ export type EditorState = {
   updateShapes: (patches: ShapePatchEntry[]) => void;
   removeShape: (id: string) => void;
   deleteSelected: () => void;
+  selectAll: () => void;
+  copySelected: () => void;
+  cutSelected: () => void;
+  pasteClipboard: () => void;
+  duplicateSelected: () => void;
+  bringToFront: () => void;
+  sendToBack: () => void;
+  bringForward: () => void;
+  sendBackward: () => void;
   toggleVisibility: (id: string) => void;
   toggleGroupVisibility: (groupId: string) => void;
   nudgeSelected: (dx: number, dy: number) => void;
@@ -206,6 +222,125 @@ function uniqueGroupName(groups: Group[], base: string): string {
   return `${base} ${index}`;
 }
 
+const PASTE_OFFSET = 24;
+
+/** Makes a label unique among the taken lowercase names. */
+function uniqueLabel(base: string, taken: Set<string>): string {
+  const cleaned = base.trim().slice(0, 120) || "Layer";
+  if (!taken.has(cleaned.toLowerCase())) {
+    taken.add(cleaned.toLowerCase());
+    return cleaned;
+  }
+
+  let index = 2;
+  while (taken.has(`${cleaned} ${index}`.toLowerCase())) index += 1;
+  const label = `${cleaned} ${index}`;
+  taken.add(label.toLowerCase());
+  return label;
+}
+
+/** Strips a trailing " copy" / " copy N" suffix before re-copying. */
+function copyBaseName(name: string): string {
+  return name.replace(/\s+copy(?: \d+)?$/i, "");
+}
+
+/**
+ * Clones shapes (and any groups they belong to) with fresh ids, unique names
+ * and a small diagonal offset. Used by copy/paste and duplicate.
+ */
+function cloneShapes(
+  sourceShapes: Shape[],
+  sourceGroups: Group[],
+  existingShapes: Shape[],
+  existingGroups: Group[],
+): ShapeClipboard {
+  const takenShapeNames = new Set(
+    existingShapes.map((shape) => shape.name.toLowerCase()),
+  );
+  const takenGroupNames = new Set(
+    existingGroups.map((group) => group.name.toLowerCase()),
+  );
+  const groupIdMap = new Map<string, string>();
+  const groups: Group[] = [];
+
+  for (const group of sourceGroups) {
+    const id = newId();
+    groupIdMap.set(group.id, id);
+    groups.push({
+      id,
+      name: uniqueLabel(`${copyBaseName(group.name)} copy`, takenGroupNames),
+    });
+  }
+
+  const shapes = sourceShapes.map((source) => {
+    const clone = structuredClone(source);
+    clone.id = newId();
+    clone.name = uniqueLabel(`${copyBaseName(source.name)} copy`, takenShapeNames);
+
+    if (clone.groupId) {
+      const groupId = groupIdMap.get(clone.groupId);
+      if (groupId) clone.groupId = groupId;
+      else delete clone.groupId;
+    }
+
+    return translateShape(clone, PASTE_OFFSET, PASTE_OFFSET);
+  });
+
+  return { shapes, groups };
+}
+
+type ReorderMode = "front" | "back" | "forward" | "backward";
+
+/** Returns the shapes array in a new z-order, or null when nothing moves. */
+function reorderShapes(
+  shapes: Shape[],
+  selectedIds: string[],
+  mode: ReorderMode,
+): Shape[] | null {
+  if (shapes.length === 0 || selectedIds.length === 0) return null;
+
+  const selected = new Set(selectedIds);
+  const isSelected = (shape: Shape) => selected.has(shape.id);
+  let next: Shape[];
+
+  if (mode === "front" || mode === "back") {
+    const picked = shapes.filter(isSelected);
+    if (picked.length === 0 || picked.length === shapes.length) return null;
+    const rest = shapes.filter((shape) => !isSelected(shape));
+    next = mode === "front" ? [...rest, ...picked] : [...picked, ...rest];
+  } else {
+    next = [...shapes];
+    let moved = false;
+
+    if (mode === "forward") {
+      for (let index = next.length - 2; index >= 0; index -= 1) {
+        if (isSelected(next[index]) && !isSelected(next[index + 1])) {
+          [next[index], next[index + 1]] = [next[index + 1], next[index]];
+          moved = true;
+        }
+      }
+    } else {
+      for (let index = 1; index < next.length; index += 1) {
+        if (isSelected(next[index]) && !isSelected(next[index - 1])) {
+          [next[index], next[index - 1]] = [next[index - 1], next[index]];
+          moved = true;
+        }
+      }
+    }
+
+    if (!moved) return null;
+  }
+
+  if (
+    next.length === shapes.length &&
+    next.every((shape, index) => shape === shapes[index])
+  ) {
+    return null;
+  }
+
+  return next;
+}
+
 export const useEditorStore = create<EditorState>()((set, get) => {
   let batchDepth = 0;
   let batchSnapshotTaken = false;
@@ -254,6 +389,15 @@ export const useEditorStore = create<EditorState>()((set, get) => {
       state.saveState === "saving" ? ("saving" as const) : ("idle" as const),
   });
 
+  const reorderSelected = (mode: ReorderMode) => {
+    const state = get();
+    const shapes = reorderShapes(state.shapes, state.selectedIds, mode);
+    if (!shapes) return;
+
+    checkpoint();
+    set((current) => ({ ...touched(current), shapes }));
+  };
+
   return {
     tool: "select",
     shapes: [],
@@ -269,6 +413,7 @@ export const useEditorStore = create<EditorState>()((set, get) => {
     unit: "px",
     past: [],
     future: [],
+    clipboard: null,
     documentId: null,
     documentName: "Untitled canvas",
     revision: 0,
@@ -420,6 +565,99 @@ export const useEditorStore = create<EditorState>()((set, get) => {
         selectedIds: [],
       }));
     },
+
+    selectAll: () => {
+      const { shapes } = get();
+      if (shapes.length === 0) return;
+      set({ selectedIds: shapes.map((shape) => shape.id) });
+    },
+
+    copySelected: () => {
+      const { selectedIds, shapes, groups } = get();
+      const selected = shapes.filter((shape) => selectedIds.includes(shape.id));
+      if (selected.length === 0) return;
+
+      const groupIds = new Set(
+        selected
+          .map((shape) => shape.groupId)
+          .filter((groupId): groupId is string => Boolean(groupId)),
+      );
+
+      set({
+        clipboard: {
+          shapes: structuredClone(selected),
+          groups: structuredClone(groups.filter((group) => groupIds.has(group.id))),
+        },
+      });
+    },
+
+    cutSelected: () => {
+      const { selectedIds, shapes } = get();
+      if (!shapes.some((shape) => selectedIds.includes(shape.id))) return;
+      get().copySelected();
+      get().deleteSelected();
+    },
+
+    pasteClipboard: () => {
+      const state = get();
+      const clipboard = state.clipboard;
+      if (!clipboard || clipboard.shapes.length === 0) return;
+
+      const cloned = cloneShapes(
+        clipboard.shapes,
+        clipboard.groups,
+        state.shapes,
+        state.groups,
+      );
+      if (cloned.shapes.length === 0) return;
+
+      checkpoint();
+      set((current) => ({
+        ...touched(current),
+        shapes: [...current.shapes, ...cloned.shapes],
+        groups: [...current.groups, ...cloned.groups],
+        selectedIds: cloned.shapes.map((shape) => shape.id),
+        // Successive pastes cascade instead of stacking on one spot.
+        clipboard: cloned,
+      }));
+    },
+
+    duplicateSelected: () => {
+      const state = get();
+      const selected = state.shapes.filter((shape) =>
+        state.selectedIds.includes(shape.id),
+      );
+      if (selected.length === 0) return;
+
+      const groupIds = new Set(
+        selected
+          .map((shape) => shape.groupId)
+          .filter((groupId): groupId is string => Boolean(groupId)),
+      );
+      const sourceGroups = state.groups.filter((group) =>
+        groupIds.has(group.id),
+      );
+      const cloned = cloneShapes(
+        selected,
+        sourceGroups,
+        state.shapes,
+        state.groups,
+      );
+      if (cloned.shapes.length === 0) return;
+
+      checkpoint();
+      set((current) => ({
+        ...touched(current),
+        shapes: [...current.shapes, ...cloned.shapes],
+        groups: [...current.groups, ...cloned.groups],
+        selectedIds: cloned.shapes.map((shape) => shape.id),
+      }));
+    },
+
+    bringToFront: () => reorderSelected("front"),
+    sendToBack: () => reorderSelected("back"),
+    bringForward: () => reorderSelected("forward"),
+    sendBackward: () => reorderSelected("backward"),
 
     toggleVisibility: (id) => {
       const shape = get().shapes.find((item) => item.id === id);
