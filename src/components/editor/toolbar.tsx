@@ -1,7 +1,21 @@
 "use client";
 
-import { Frame, LayoutGrid, Redo2, Sparkles, Undo2 } from "lucide-react";
+import {
+  ChevronDown,
+  Frame,
+  LayoutGrid,
+  Redo2,
+  Ruler,
+  Sparkles,
+  Undo2,
+} from "lucide-react";
 import type { AuthUser } from "@/lib/auth/types";
+import {
+  formatSizeLabel,
+  formatUnitValue,
+  UNIT_OPTIONS,
+  type Unit,
+} from "@/lib/editor/page-presets";
 import { useEditorStore } from "@/lib/editor/store";
 import { useUiStore } from "@/lib/ui/store";
 import { DocumentActions } from "./document-actions";
@@ -11,6 +25,8 @@ import { UserMenu } from "./user-menu";
 /** Top bar: brand, history, document title, page setup and file actions. */
 export function Toolbar({ user }: { user: AuthUser }) {
   const artboard = useEditorStore((state) => state.artboard);
+  const unit = useEditorStore((state) => state.unit);
+  const setUnit = useEditorStore((state) => state.setUnit);
   const canUndo = useEditorStore((state) => state.past.length > 0);
   const canRedo = useEditorStore((state) => state.future.length > 0);
   const undo = useEditorStore((state) => state.undo);
@@ -25,7 +41,7 @@ export function Toolbar({ user }: { user: AuthUser }) {
         <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#ff8a76] to-[#ef4b34] text-sm font-bold text-white shadow-lg shadow-[#ff6b57]/25">
           V
         </div>
-        <div className="hidden min-w-0 sm:block">
+        <div className="hidden min-w-0 lg:block">
           <p className="truncate text-sm font-semibold leading-tight text-zinc-100">
             VectorPilot
           </p>
@@ -88,15 +104,42 @@ export function Toolbar({ user }: { user: AuthUser }) {
         <button
           type="button"
           onClick={openPageSetup}
-          title={`Page setup (${artboard.width} × ${artboard.height} px)`}
+          title={`Page setup (${formatSizeLabel(artboard.width, artboard.height, unit)})`}
           aria-label="Page setup"
           className="flex h-8 items-center gap-1.5 rounded-lg border border-white/5 bg-white/[0.03] px-2.5 text-[11px] text-zinc-400 transition-colors hover:border-white/10 hover:bg-white/[0.07] hover:text-white"
         >
           <Frame className="size-3.5" strokeWidth={1.75} />
           <span className="hidden tabular-nums xl:inline">
-            {artboard.width} × {artboard.height}
+            {formatUnitValue(artboard.width, unit)} ×{" "}
+            {formatUnitValue(artboard.height, unit)}
           </span>
         </button>
+        <label
+          title="Size unit — px, mm, cm or in"
+          className="relative flex h-8 shrink-0 items-center rounded-lg border border-white/5 bg-white/[0.03] pl-2 pr-1 text-[11px] text-zinc-300 transition-colors hover:border-white/10 hover:bg-white/[0.07] focus-within:border-[#ff6b57]/60"
+        >
+          <Ruler className="size-3.5 shrink-0 text-zinc-500" strokeWidth={1.75} />
+          <select
+            value={unit}
+            onChange={(event) => setUnit(event.target.value as Unit)}
+            aria-label="Size unit"
+            className="h-full cursor-pointer appearance-none bg-transparent pl-1.5 pr-4 text-[11px] font-medium text-zinc-200 outline-none"
+          >
+            {UNIT_OPTIONS.map((option) => (
+              <option
+                key={option}
+                value={option}
+                className="bg-[#151821] text-zinc-100"
+              >
+                {option}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            className="pointer-events-none absolute right-1 size-3 text-zinc-500"
+            strokeWidth={2}
+          />
+        </label>
         <DocumentActions />
         <UserMenu user={user} />
       </div>

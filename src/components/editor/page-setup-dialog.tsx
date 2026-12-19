@@ -11,11 +11,13 @@ import {
 import { ArrowLeftRight, Frame, X } from "lucide-react";
 import {
   findPagePreset,
+  formatSizeLabel,
   formatUnitValue,
   toPixels,
   MAX_PAGE_SIZE,
   MIN_PAGE_SIZE,
   PAGE_PRESETS,
+  UNIT_OPTIONS,
   type PagePreset,
   type Unit,
 } from "@/lib/editor/page-presets";
@@ -28,8 +30,6 @@ const GROUPED_PRESETS = (["Print", "Screen & social"] as const).map((group) => (
   group,
   presets: PAGE_PRESETS.filter((preset) => preset.group === group),
 }));
-
-const UNIT_OPTIONS: Unit[] = ["px", "mm", "cm", "in"];
 
 /** Keeps only digits and a single decimal point in a size field. */
 function sanitizeSizeInput(value: string): string {
@@ -50,15 +50,21 @@ export function PageSetupDialog() {
 function DialogBody() {
   const close = useUiStore((state) => state.closePageSetup);
   const artboard = useEditorStore((state) => state.artboard);
+  const preferredUnit = useEditorStore((state) => state.unit);
   const setArtboardSize = useEditorStore((state) => state.setArtboardSize);
   const pushToast = useToastStore((state) => state.push);
 
   // Width/height are plain numbers typed by the user. The unit dropdown
   // decides how those numbers are interpreted, and the values are converted
-  // when the unit changes so the physical page size stays the same.
-  const [width, setWidth] = useState(() => formatUnitValue(artboard.width, "px"));
-  const [height, setHeight] = useState(() => formatUnitValue(artboard.height, "px"));
-  const [unit, setUnit] = useState<Unit>("px");
+  // when the unit changes so the physical page size stays the same. It starts
+  // from the editor's display unit so the dialog feels connected.
+  const [unit, setUnit] = useState<Unit>(preferredUnit);
+  const [width, setWidth] = useState(() =>
+    formatUnitValue(artboard.width, preferredUnit),
+  );
+  const [height, setHeight] = useState(() =>
+    formatUnitValue(artboard.height, preferredUnit),
+  );
   const [error, setError] = useState<string | null>(null);
 
   const hintId = useId();
@@ -152,7 +158,10 @@ function DialogBody() {
     }
 
     setArtboardSize(widthPx, heightPx);
-    pushToast(`Page size set to ${widthPx} × ${heightPx} px`, "success");
+    pushToast(
+      `Page size set to ${formatSizeLabel(widthPx, heightPx, unit)}`,
+      "success",
+    );
     close();
   };
 

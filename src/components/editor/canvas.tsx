@@ -24,6 +24,7 @@ import {
 } from "@/lib/editor/canvas-theme";
 import {
   boundsIntersect,
+  clamp,
   geometryPatch,
   rectFromPoints,
   resizeBounds,
@@ -32,7 +33,14 @@ import {
   shapeBounds,
   translateShape,
   unionBounds,
+  worldToScreen,
 } from "@/lib/editor/geometry";
+import {
+  formatSizeLabel,
+  isUnit,
+  UNIT_STORAGE_KEY,
+  type Unit,
+} from "@/lib/editor/page-presets";
 import {
   collectSnapTargets,
   snapMove,
@@ -145,7 +153,9 @@ export function Canvas() {
   const tool = useEditorStore((state) => state.tool);
   const artboard = useEditorStore((state) => state.artboard);
   const viewport = useEditorStore((state) => state.viewport);
+  const viewportSize = useEditorStore((state) => state.viewportSize);
   const canvasTheme = useEditorStore((state) => state.canvasTheme);
+  const unit = useEditorStore((state) => state.unit);
   const theme = canvasThemeOption(canvasTheme);
   const selectedShapes = useMemo(
     () => shapes.filter((shape) => selectedIds.includes(shape.id)),
@@ -901,11 +911,16 @@ export function Canvas() {
     });
   }, [tool]);
 
-  // Restore the saved workspace colour after the client has mounted.
+  // Restore the saved workspace colour and size unit after the client has mounted.
   useEffect(() => {
     const stored = window.localStorage.getItem(CANVAS_THEME_STORAGE_KEY);
     if (isCanvasTheme(stored)) {
       useEditorStore.getState().setCanvasTheme(stored);
+    }
+
+    const storedUnit = window.localStorage.getItem(UNIT_STORAGE_KEY);
+    if (isUnit(storedUnit)) {
+      useEditorStore.getState().setUnit(storedUnit);
     }
   }, []);
 
@@ -1030,6 +1045,29 @@ export function Canvas() {
   const dotSize = Math.max(24 * viewport.zoom, 8);
   const pointerInteractive = tool === "select";
 
+  const selectionBounds = useMemo(
+    () => (selectedShapes.length > 0 ? unionBounds(selectedShapes) : null),
+    [selectedShapes],
+  );
+  let creationBounds: Bounds | null = null;
+  if (draft) {
+    creationBounds = rectFromPoints(draft.start, draft.current);
+  } else if (pen) {
+    creationBounds = boundsOfPoints(
+      pen.hover ? [...pen.nodes, pen.hover] : pen.nodes,
+    );
+  } else if (pencil) {
+    creationBounds = boundsOfPoints(pencil.points);
+  }
+  const hasCreationBadge =
+    creationBounds !== null &&
+    (creationBounds.width > 0 || creationBounds.height > 0);
+  const hasSelectionBadge =
+    !creationBounds &&
+    !editingId &&
+    selectionBounds !== null &&
+    (selectionBounds.width > 0 || selectionBounds.height > 0);
+
   return (
     <div
       ref={containerRef}
@@ -1145,6 +1183,24 @@ export function Canvas() {
           )}
         </g>
       </svg>
+
+      {hasCreationBadge && creationBounds && (
+        <SizeBadge
+          bounds={creationBounds}
+          viewport={viewport}
+          viewportSize={viewportSize}
+          unit={unit}
+        />
+      )}
+
+      {hasSelectionBadge && selectionBounds && (
+        <SizeBadge
+          bounds={selectionBounds}
+          viewport={viewport}
+          viewportSize={viewportSize}
+          unit={unit}
+        />
+      )}
 
       {editingShape && editingShape.type === "text" && (
         <TextEditor
@@ -2238,5 +2294,92 @@ function PencilPreview({ draft, zoom }: { draft: PencilDraft; zoom: number }) {
       strokeLinejoin="round"
       pointerEvents="none"
     />
+  );
+}
+
+/** Axis-aligned bounds of a list of world-space points. */
+function boundsOfPoints(points: Point[]): Bounds | null {
+  if (points.length === 0) return null;
+
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+
+  for (const point of points) {
+    left = Math.min(left, point.x);
+    top = Math.min(top, point.y);
+    right = Math.max(right, point.x);
+    bottom = Math.max(bottom, point.y);
+  }
+
+  return {
+    x: left,
+    y: top,
+    width: Math.max(0, right - left),
+    height: Math.max(0, bottom - top),
+  };
+}
+
+/**
+ * Floating W × H readout shown on the canvas while drawing a shape and for the
+ * current selection. Positioned below the bounds, flipping above near the
+ * bottom edge and clamped horizontally so it stays inside the workspace.
+ */
+function SizeBadge({
+  bounds,
+  viewport,
+  viewportSize,
+  unit,
+}: {
+  bounds: Bounds;
+  viewport: Viewport;
+  viewportSize: { width: number; height: number };
+  unit: Unit;
+}) {
+  const topLeft = worldToScreen({ x: bounds.x, y: bounds.y }, viewport);
+  const width = bounds.width * viewport.zoom;
+  const height = bounds.height * viewport.zoom;
+
+  const margin = 8;
+  const badgeHeight = 24;
+  const halfWidth = 88;
+  const centerX = topLeft.x + width / 2;
+  const upperLeft = Math.max(halfWidth, viewportSize.width - halfWidth);
+  const left = clamp(
+    centerX,
+    Math.min(halfWidth, upperLeft),
+    upperLeft,
+  );
+
+  const bottom = topLeft.y + height;
+  const fitsBelow = bottom + margin + badgeHeight <= viewportSize.height;
+  const fitsAbove = topLeft.y - margin - badgeHeight >= 0;
+
+  let top: number;
+  let transform: string;
+  if (fitsBelow) {
+    top = bottom + margin;
+    transform = "translate(-50%, 0)";
+  } else if (fitsAbove) {
+    top = topLeft.y - margin;
+    transform = "translate(-50%, -100%)";
+  } else {
+    top = clamp(
+      bottom + margin,
+      margin,
+      Math.max(margin, viewportSize.height - badgeHeight - margin),
+    );
+    transform = "translate(-50%, 0)";
+  }
+
+  return (
+    <div
+      aria-label="Object size"
+      className="pointer-events-none absolute z-10 select-none whitespace-nowrap rounded-md border border-[#ff6b57]/35 bg-[#111318]/95 px-1.5 py-1 text-[10px] font-medium tabular-nums text-zinc-100 shadow-lg shadow-black/40"
+      style={{ left, top, transform }}
+    >
+      {formatSizeLabel(bounds.width, bounds.height, unit)}
+    </div>
   );
 }

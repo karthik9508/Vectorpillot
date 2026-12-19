@@ -8,12 +8,20 @@
 
 export type Unit = "px" | "in" | "cm" | "mm";
 
+export const UNIT_OPTIONS: Unit[] = ["px", "mm", "cm", "in"];
+
+export const UNIT_STORAGE_KEY = "vectorpilot:size-unit";
+
 export const UNIT_CONVERSIONS: Record<Unit, number> = {
   px: 1,
   in: 96,
   cm: 96 / 2.54,
   mm: 96 / 25.4,
 };
+
+export function isUnit(value: unknown): value is Unit {
+  return value === "px" || value === "mm" || value === "cm" || value === "in";
+}
 
 export type PagePreset = {
   id: string;
@@ -130,6 +138,25 @@ export function formatUnitValue(pixels: number, unit: Unit): string {
   return Number.isInteger(value)
     ? String(value)
     : value.toFixed(decimals).replace(/\.?0+$/, "");
+}
+
+/** Converts a value typed in the given unit back to pixels at 96 DPI. */
+export function fromUnitValue(value: number, unit: Unit): number {
+  return value * UNIT_CONVERSIONS[unit];
+}
+
+/** Formats a pixel length with its unit suffix, e.g. `12.7 mm`. */
+export function formatLength(pixels: number, unit: Unit): string {
+  return `${formatUnitValue(pixels, unit)} ${unit}`;
+}
+
+/** Formats a width × height pair in the given unit, e.g. `1200 × 800 px`. */
+export function formatSizeLabel(
+  width: number,
+  height: number,
+  unit: Unit,
+): string {
+  return `${formatUnitValue(width, unit)} × ${formatUnitValue(height, unit)} ${unit}`;
 }
 
 /** Finds the preset that matches a size, ignoring portrait/landscape. */

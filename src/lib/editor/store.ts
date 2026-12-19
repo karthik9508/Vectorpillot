@@ -18,7 +18,13 @@ import {
   MIN_ZOOM,
   translateShape,
 } from "./geometry";
-import { MAX_PAGE_SIZE, MIN_PAGE_SIZE } from "./page-presets";
+import {
+  isUnit,
+  MAX_PAGE_SIZE,
+  MIN_PAGE_SIZE,
+  UNIT_STORAGE_KEY,
+  type Unit,
+} from "./page-presets";
 import type {
   Artboard,
   DocumentSnapshot,
@@ -62,6 +68,8 @@ export type EditorState = {
   cursor: Point | null;
   snapping: boolean;
   canvasTheme: CanvasTheme;
+  /** Display unit for sizes and coordinates; an editor preference only. */
+  unit: Unit;
   past: DocumentSnapshot[];
   future: DocumentSnapshot[];
 
@@ -92,6 +100,7 @@ export type EditorState = {
   setArtboardBackground: (background: string) => void;
   toggleSnapping: () => void;
   setCanvasTheme: (theme: CanvasTheme) => void;
+  setUnit: (unit: Unit) => void;
 
   checkpoint: () => void;
   /**
@@ -257,6 +266,7 @@ export const useEditorStore = create<EditorState>()((set, get) => {
     cursor: null,
     snapping: true,
     canvasTheme: "dark",
+    unit: "px",
     past: [],
     future: [],
     documentId: null,
@@ -577,6 +587,15 @@ export const useEditorStore = create<EditorState>()((set, get) => {
 
       if (typeof window !== "undefined") {
         window.localStorage.setItem(CANVAS_THEME_STORAGE_KEY, canvasTheme);
+      }
+    },
+
+    setUnit: (unit) => {
+      if (!isUnit(unit)) return;
+      set({ unit });
+
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(UNIT_STORAGE_KEY, unit);
       }
     },
 

@@ -53,7 +53,12 @@ import {
   unionBounds,
 } from "@/lib/editor/geometry";
 import { SHAPE_LABELS } from "@/lib/editor/factories";
-import { findPagePreset } from "@/lib/editor/page-presets";
+import {
+  findPagePreset,
+  formatSizeLabel,
+  formatUnitValue,
+  fromUnitValue,
+} from "@/lib/editor/page-presets";
 import {
   useEditorStore,
 } from "@/lib/editor/store";
@@ -198,22 +203,22 @@ function PropertiesPanel({ shape }: { shape: Shape }) {
       <Section title="Layout">
         {shape.type === "line" ? (
           <div className="grid grid-cols-2 gap-2">
-            <NumberField
+            <LengthField
               label="X1"
               value={shape.x1}
               onCommit={(value) => commit({ x1: value })}
             />
-            <NumberField
+            <LengthField
               label="Y1"
               value={shape.y1}
               onCommit={(value) => commit({ y1: value })}
             />
-            <NumberField
+            <LengthField
               label="X2"
               value={shape.x2}
               onCommit={(value) => commit({ x2: value })}
             />
-            <NumberField
+            <LengthField
               label="Y2"
               value={shape.y2}
               onCommit={(value) => commit({ y2: value })}
@@ -225,22 +230,22 @@ function PropertiesPanel({ shape }: { shape: Shape }) {
           <TextLayout shape={shape} commit={commit} />
         ) : (
           <div className="grid grid-cols-2 gap-2">
-            <NumberField
+            <LengthField
               label="X"
               value={shape.x}
               onCommit={(value) => commit({ x: value })}
             />
-            <NumberField
+            <LengthField
               label="Y"
               value={shape.y}
               onCommit={(value) => commit({ y: value })}
             />
-            <NumberField
+            <LengthField
               label="W"
               value={shape.width}
               onCommit={(value) => commit({ width: Math.max(1, value) })}
             />
-            <NumberField
+            <LengthField
               label="H"
               value={shape.height}
               onCommit={(value) => commit({ height: Math.max(1, value) })}
@@ -486,6 +491,7 @@ function AlignControls({
 
 function MultiSelectionPanel({ shapes }: { shapes: Shape[] }) {
   const bounds = unionBounds(shapes);
+  const unit = useEditorStore((state) => state.unit);
   const groups = useEditorStore((state) => state.groups);
   const alignSelected = useEditorStore((state) => state.alignSelected);
   const distributeSelected = useEditorStore(
@@ -513,8 +519,10 @@ function MultiSelectionPanel({ shapes }: { shapes: Shape[] }) {
         </p>
         {bounds && (
           <p className="mt-0.5 px-0.5 text-[10px] tabular-nums text-zinc-600">
-            X {round(bounds.x)} · Y {round(bounds.y)} · W {round(bounds.width)}{" "}
-            · H {round(bounds.height)}
+            X {formatUnitValue(bounds.x, unit)} · Y{" "}
+            {formatUnitValue(bounds.y, unit)} · W{" "}
+            {formatUnitValue(bounds.width, unit)} · H{" "}
+            {formatUnitValue(bounds.height, unit)} {unit}
           </p>
         )}
         {groupNames.length > 0 && (
@@ -610,7 +618,7 @@ function PathLayout({
 
   return (
     <div className="grid grid-cols-2 gap-2">
-      <NumberField
+      <LengthField
         label="X"
         value={bounds.x}
         onCommit={(value) =>
@@ -619,7 +627,7 @@ function PathLayout({
           )
         }
       />
-      <NumberField
+      <LengthField
         label="Y"
         value={bounds.y}
         onCommit={(value) =>
@@ -628,7 +636,7 @@ function PathLayout({
           )
         }
       />
-      <NumberField
+      <LengthField
         label="W"
         value={bounds.width}
         onCommit={(value) =>
@@ -640,7 +648,7 @@ function PathLayout({
           )
         }
       />
-      <NumberField
+      <LengthField
         label="H"
         value={bounds.height}
         onCommit={(value) =>
@@ -664,33 +672,37 @@ function TextLayout({
   commit: (patch: ShapePatch) => void;
 }) {
   const bounds = shapeBounds(shape);
+  const unit = useEditorStore((state) => state.unit);
 
   return (
     <div className="grid grid-cols-2 gap-2">
-      <NumberField
+      <LengthField
         label="X"
         value={shape.x}
         onCommit={(value) => commit({ x: value })}
       />
-      <NumberField
+      <LengthField
         label="Y"
         value={shape.y}
         onCommit={(value) => commit({ y: value })}
       />
-      <NumberField
+      <LengthField
         label="W"
         value={shape.width}
         onCommit={(value) => commit({ width: Math.max(24, value) })}
       />
       <div
-        className="flex items-center gap-2 rounded-lg border border-white/5 bg-white/[0.03] px-2 py-1.5"
+        className="flex items-center gap-1.5 rounded-lg border border-white/5 bg-white/[0.03] px-2 py-1.5"
         title="Height follows the wrapped text"
       >
         <span className="w-4 shrink-0 text-[10px] font-medium uppercase tracking-wide text-zinc-500">
           H
         </span>
         <span className="min-w-0 flex-1 text-right text-xs font-medium tabular-nums text-zinc-400">
-          {round(bounds.height)}
+          {formatUnitValue(bounds.height, unit)}
+        </span>
+        <span className="w-4 shrink-0 text-[9px] font-medium text-zinc-500">
+          {unit}
         </span>
       </div>
     </div>
@@ -1136,6 +1148,57 @@ function NumberField({
   );
 }
 
+/**
+ * Geometry input (position or size). Pixels are stored in the document, while
+ * the field displays and accepts values in the editor's chosen size unit.
+ */
+function LengthField({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  onCommit: (pixels: number) => void;
+}) {
+  const unit = useEditorStore((state) => state.unit);
+  const formatted = formatUnitValue(value, unit);
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const commit = () => {
+    if (draft === null) return;
+
+    const parsed = Number.parseFloat(draft);
+    if (Number.isFinite(parsed)) onCommit(fromUnitValue(parsed, unit));
+    setDraft(null);
+  };
+
+  return (
+    <label className="flex items-center gap-1.5 rounded-lg border border-white/5 bg-white/[0.03] px-2 py-1.5 transition-colors focus-within:border-[#ff6b57]/60">
+      <span className="w-4 shrink-0 text-[10px] font-medium uppercase tracking-wide text-zinc-500">
+        {label}
+      </span>
+      <input
+        type="number"
+        inputMode="decimal"
+        step="any"
+        value={draft ?? formatted}
+        onChange={(event) => setDraft(event.target.value)}
+        onFocus={() => setDraft(formatted)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") setDraft(null);
+        }}
+        className="min-w-0 flex-1 bg-transparent text-right text-xs font-medium text-zinc-100 outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+      />
+      <span className="w-4 shrink-0 text-[9px] font-medium text-zinc-500">
+        {unit}
+      </span>
+    </label>
+  );
+}
+
 function ColorField({
   label,
   value,
@@ -1488,6 +1551,7 @@ function LayerShapeRow({
 
 function DocumentPanel() {
   const artboard = useEditorStore((state) => state.artboard);
+  const unit = useEditorStore((state) => state.unit);
   const shapeCount = useEditorStore((state) => state.shapes.length);
   const documentName = useEditorStore((state) => state.documentName);
   const documentId = useEditorStore((state) => state.documentId);
@@ -1519,8 +1583,8 @@ function DocumentPanel() {
         </div>
         <p className="mt-1 text-[11px] text-zinc-500">
           {preset ? `${preset.label} · ` : ""}
-          {artboard.width} × {artboard.height} px · {shapeCount}{" "}
-          {shapeCount === 1 ? "layer" : "layers"}
+          {formatSizeLabel(artboard.width, artboard.height, unit)} ·{" "}
+          {shapeCount} {shapeCount === 1 ? "layer" : "layers"}
         </p>
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           <button

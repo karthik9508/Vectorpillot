@@ -6,6 +6,8 @@ import {
   CANVAS_THEMES,
   canvasThemeOption,
 } from "@/lib/editor/canvas-theme";
+import { unionBounds } from "@/lib/editor/geometry";
+import { formatSizeLabel, formatUnitValue } from "@/lib/editor/page-presets";
 import { useEditorStore } from "@/lib/editor/store";
 import type { Tool } from "@/lib/editor/types";
 
@@ -39,12 +41,17 @@ export function StatusBar() {
   const toggleSnapping = useEditorStore((state) => state.toggleSnapping);
   const canvasTheme = useEditorStore((state) => state.canvasTheme);
   const setCanvasTheme = useEditorStore((state) => state.setCanvasTheme);
+  const unit = useEditorStore((state) => state.unit);
   const zoomIn = useEditorStore((state) => state.zoomIn);
   const zoomOut = useEditorStore((state) => state.zoomOut);
   const fitView = useEditorStore((state) => state.fitView);
   const actualSize = useEditorStore((state) => state.actualSize);
 
   const selected = selectedShapes.length === 1 ? selectedShapes[0] : null;
+  const selectedBounds = useMemo(
+    () => (selectedShapes.length > 0 ? unionBounds(selectedShapes) : null),
+    [selectedShapes],
+  );
   const activeTheme = canvasThemeOption(canvasTheme);
 
   const [themeOpen, setThemeOpen] = useState(false);
@@ -100,12 +107,25 @@ export function StatusBar() {
             )}
           </>
         ) : null}
+        {selectedBounds && (
+          <>
+            <span className="h-3 w-px shrink-0 bg-white/10" />
+            <span className="shrink-0 whitespace-nowrap tabular-nums text-zinc-400">
+              {formatSizeLabel(
+                selectedBounds.width,
+                selectedBounds.height,
+                unit,
+              )}
+            </span>
+          </>
+        )}
       </div>
 
       <div className="flex items-center gap-4">
         <span className="hidden items-center gap-2 tabular-nums sm:flex">
-          <span>X {cursor ? Math.round(cursor.x) : "—"}</span>
-          <span>Y {cursor ? Math.round(cursor.y) : "—"}</span>
+          <span>X {cursor ? formatUnitValue(cursor.x, unit) : "—"}</span>
+          <span>Y {cursor ? formatUnitValue(cursor.y, unit) : "—"}</span>
+          <span className="text-zinc-600">{cursor ? unit : ""}</span>
         </span>
 
         <div ref={themeMenuRef} className="relative">

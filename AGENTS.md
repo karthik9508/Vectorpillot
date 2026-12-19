@@ -126,8 +126,14 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 - Use `checkpoint()` before a single user-visible mutation, and
   `runHistoryBatch()` when one action mutates several times (AI apply, bulk code
   insert, page setup) so it undoes as one step.
-- Workspace theme (dark/grey/light) is an editor preference stored in
-  `localStorage`; it must never be saved into documents or exports.
+- Workspace theme (dark/grey/light) and the size unit (px/mm/cm/in) are editor
+  preferences stored in `localStorage`; they must never be saved into documents
+  or exports. The unit drives the on-canvas size badges (shown while drawing a
+  shape and for the current selection), the inspector layout fields, the status
+  bar readouts and the page setup dialog's initial unit.
+- Geometry is always stored in pixels at 96 DPI. Use `formatUnitValue`,
+  `formatSizeLabel`, `fromUnitValue` and `toPixels` from `page-presets.ts` to
+  convert at the UI boundary; never persist converted values.
 - Preserve existing behavior when touching the editor: undo/redo, groups,
   snapping, alignment/distribution, page setup, barcodes/QR, text editing,
   exports and `.coral` / `.vectorpilot` compatibility.
