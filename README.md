@@ -54,6 +54,10 @@ Postgres with row-level security.
   remembered across reloads
 - Workspace colour is an editor preference: it is never saved into documents,
   `.vectorpilot` files or SVG/PNG/PDF exports
+- The VectorPilot app mark appears in the browser tab, editor/landing headers
+  and installed app icons. A web app manifest (`standalone`) with `viewport-fit=cover`
+  and safe-area padding lets the studio fill the whole screen when installed to a
+  phone or desktop home screen
 
 ### Text (Stage 5)
 
@@ -339,6 +343,8 @@ src/app/api/documents/              List/save + load/delete routes (auth require
 src/app/api/ai/                     Plan + status routes for the AI agent (auth required)
 src/components/auth/
   auth-form.tsx                     Sign-in / create-account form
+src/components/brand/
+  app-icon.tsx                      VectorPilot app mark (matches favicon/icons)
 src/components/editor/
   editor-shell.tsx                  Layout, shortcuts, unsaved warning
   toolbar.tsx                       Brand, undo/redo, title, file actions, account
@@ -485,6 +491,12 @@ scripts/
   PNG renders at 2× the page (capped at 4096 px), and PDF uses the page size in
   points (72 DPI). Bulk PDFs share resources across pages and repeat the
   current page size for every sheet.
+- The app icon is defined in `src/components/brand/app-icon.tsx` and mirrored by
+  `src/app/favicon.ico`, `src/app/icon.svg`, `src/app/apple-icon.png` and the
+  manifest icons under `public/icons/`. `src/app/manifest.ts` serves the
+  installable web app manifest with `start_url: "/editor"` and `display: "standalone"`,
+  while `viewport-fit=cover` plus `env(safe-area-inset-*)` padding keeps the
+  toolbar and status bar clear of notches in full-screen mode.
 - Bulk code parsing, templating, validation and grid layout live in
   `src/lib/editor/bulk-codes.ts`; the dialog renders a lightweight preview from
   the same layout math and inserts real editable layers using the standard

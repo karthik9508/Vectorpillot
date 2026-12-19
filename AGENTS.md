@@ -184,6 +184,11 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 - UI follows the existing dark zinc/white-opacity surfaces, lucide icons, the
   `#FF6B57` accent, accessible labels, disabled/loading states and toast
   feedback.
+- Brand identity: `src/components/brand/app-icon.tsx` is the single UI app mark
+  and must stay in sync with `src/app/favicon.ico`, `icon.svg`, `apple-icon.png`
+  and `public/icons/*` (manifest icons). Keep `manifest.ts` standalone entry and
+  `viewportFit: "cover"` / safe-area padding intact so the app fills the screen
+  cleanly when installed.
 - Keep `.env.example` and `README.md` in sync when adding routes, env vars,
   migrations or user-facing behavior. `.env*` is gitignored except
   `.env.example`; never commit `.env`, `.env.local`, `.data/` or `.next/`.

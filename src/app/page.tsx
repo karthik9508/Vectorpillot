@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AppIcon } from "@/components/brand/app-icon";
 import {
   ArrowRight,
   Barcode,
@@ -107,14 +108,12 @@ const TOOLS = [
 
 export default function LandingPage() {
   return (
-    <div className="min-h-dvh overflow-x-hidden bg-[#080a0e] text-zinc-200 selection:bg-[#ff6b57]/35 selection:text-white">
+    <div className="min-h-dvh overflow-x-hidden bg-[#080a0e] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-zinc-200 selection:bg-[#ff6b57]/35 selection:text-white">
       {/* Header */}
-      <header className="sticky top-0 z-50 border-b border-white/5 bg-[#080a0e]/80 backdrop-blur-xl">
+      <header className="sticky top-0 z-50 border-b border-white/5 bg-[#080a0e]/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-8">
           <Link href="/" className="flex items-center gap-3">
-            <span className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-[#ff8a76] to-[#ef4b34] text-sm font-bold text-white shadow-lg shadow-[#ff6b57]/25">
-              V
-            </span>
+            <AppIcon className="size-8 drop-shadow-[0_6px_12px_rgba(255,107,87,0.28)]" />
             <span className="text-sm font-semibold tracking-tight text-white">
               VectorPilot
             </span>
@@ -229,9 +228,7 @@ export default function LandingPage() {
             <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#101319] shadow-2xl shadow-black/60">
               {/* top bar */}
               <div className="flex h-11 items-center gap-3 border-b border-white/5 bg-[#131720] px-3.5">
-                <span className="grid size-5 place-items-center rounded-md bg-gradient-to-br from-[#ff8a76] to-[#ef4b34] text-[9px] font-bold text-white">
-                  V
-                </span>
+                <AppIcon className="size-5" />
                 <span className="hidden text-[10px] font-medium text-zinc-300 sm:inline">
                   Launch poster
                 </span>
@@ -703,11 +700,9 @@ export default function LandingPage() {
 
       {/* Footer */}
       <footer className="border-t border-white/5">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-5 py-7 text-xs text-zinc-500 sm:flex-row sm:px-8">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-7 text-xs text-zinc-500 sm:flex-row sm:px-8">
           <div className="flex items-center gap-2.5">
-            <span className="grid size-6 place-items-center rounded-md bg-gradient-to-br from-[#ff8a76] to-[#ef4b34] text-[10px] font-bold text-white">
-              V
-            </span>
+            <AppIcon className="size-6" />
             <span>VectorPilot — Vector Studio</span>
           </div>
           <div className="flex items-center gap-5">

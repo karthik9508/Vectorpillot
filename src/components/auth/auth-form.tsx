@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
+import { AppIcon } from "@/components/brand/app-icon";
 import {
   AlertCircle,
   ArrowLeft,
@@ -121,8 +122,8 @@ export function AuthForm({
   };
 
   return (
-    <main className="flex min-h-dvh bg-[#080a0e] text-zinc-200">
-      <aside className="relative hidden w-[46%] max-w-[640px] shrink-0 overflow-hidden border-r border-white/5 bg-[#0c0f15] p-10 lg:flex lg:flex-col xl:p-14">
+    <main className="flex min-h-dvh bg-[#080a0e] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-zinc-200">
+      <aside className="relative hidden w-[46%] max-w-[640px] shrink-0 overflow-hidden border-r border-white/5 bg-[#0c0f15] p-10 pt-[max(2.5rem,env(safe-area-inset-top))] lg:flex lg:flex-col xl:p-14 xl:pt-[max(3.5rem,env(safe-area-inset-top))]">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_15%,rgba(255,107,87,0.18),transparent_35%),radial-gradient(circle_at_80%_85%,rgba(56,189,248,0.10),transparent_30%)]"
@@ -136,8 +137,8 @@ export function AuthForm({
           href="/"
           className="relative flex w-fit items-center gap-3 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff6b57]/60"
         >
-          <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-[#ff8a76] to-[#ef4b34] text-sm font-bold text-white shadow-lg shadow-[#ff6b57]/25">
-            V
+          <span className="grid size-9 place-items-center">
+            <AppIcon className="size-9 drop-shadow-[0_6px_12px_rgba(255,107,87,0.28)]" />
           </span>
           <span>
             <span className="block text-sm font-semibold tracking-tight text-white">
@@ -191,11 +192,9 @@ export function AuthForm({
       </aside>
 
       <section className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between px-5 py-5 sm:px-8 lg:hidden">
+        <header className="flex items-center justify-between px-5 pb-5 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-8 lg:hidden">
           <Link href="/" className="flex items-center gap-2.5">
-            <span className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-[#ff8a76] to-[#ef4b34] text-sm font-bold text-white">
-              V
-            </span>
+            <AppIcon className="size-8" />
             <span className="text-sm font-semibold text-white">VectorPilot</span>
           </Link>
           <Link
@@ -207,7 +206,7 @@ export function AuthForm({
           </Link>
         </header>
 
-        <div className="flex flex-1 items-center justify-center px-5 py-8 sm:px-8">
+        <div className="flex flex-1 items-center justify-center px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-8 sm:px-8">
           <div className="w-full max-w-[420px]">
             <div className="mb-7">
               <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-[#ff8f7f]">

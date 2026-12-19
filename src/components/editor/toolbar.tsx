@@ -10,6 +10,7 @@ import {
   Undo2,
 } from "lucide-react";
 import type { AuthUser } from "@/lib/auth/types";
+import { AppIcon } from "@/components/brand/app-icon";
 import {
   formatSizeLabel,
   formatUnitValue,
@@ -36,11 +37,9 @@ export function Toolbar({ user }: { user: AuthUser }) {
   const openAiAgent = useUiStore((state) => state.openAiAgent);
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/5 bg-[#111318] px-4">
+    <header className="flex min-h-[calc(3.5rem+env(safe-area-inset-top))] shrink-0 items-center gap-3 border-b border-white/5 bg-[#111318] px-4 pt-[env(safe-area-inset-top)]">
       <div className="flex shrink-0 items-center gap-3">
-        <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#ff8a76] to-[#ef4b34] text-sm font-bold text-white shadow-lg shadow-[#ff6b57]/25">
-          V
-        </div>
+        <AppIcon className="size-8 drop-shadow-[0_6px_12px_rgba(255,107,87,0.28)]" />
         <div className="hidden min-w-0 lg:block">
           <p className="truncate text-sm font-semibold leading-tight text-zinc-100">
             VectorPilot

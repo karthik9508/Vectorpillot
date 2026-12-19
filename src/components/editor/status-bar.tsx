@@ -78,7 +78,7 @@ export function StatusBar() {
   }, [themeOpen]);
 
   return (
-    <footer className="flex h-8 shrink-0 items-center justify-between gap-4 border-t border-white/5 bg-[#111318] px-3 text-[11px] text-zinc-500">
+    <footer className="flex min-h-[calc(2rem+env(safe-area-inset-bottom))] shrink-0 items-center justify-between gap-4 border-t border-white/5 bg-[#111318] px-3 pb-[env(safe-area-inset-bottom)] text-[11px] text-zinc-500">
       <div className="flex min-w-0 items-center gap-3">
         <span className="font-medium text-zinc-300">{TOOL_NAMES[tool]}</span>
         <span className="h-3 w-px bg-white/10" />

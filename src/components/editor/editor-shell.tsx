@@ -21,7 +21,7 @@ export function EditorShell({ user }: { user: AuthUser }) {
   useUnsavedWarning();
 
   return (
-    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-[#0b0d11] text-zinc-200">
+    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-[#0b0d11] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-zinc-200">
       <Toolbar user={user} />
       <div className="flex min-h-0 flex-1">
         <ToolRail />
