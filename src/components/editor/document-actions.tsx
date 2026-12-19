@@ -137,11 +137,12 @@ export function DocumentActions() {
       <button
         type="button"
         onClick={openDocuments}
-        title="Open a saved document"
-        aria-label="Open document"
-        className={`${SECONDARY_BUTTON} px-2`}
+        title="Open saved designs (Ctrl/⌘ O)"
+        aria-label="Open saved designs"
+        className={`${SECONDARY_BUTTON} px-2.5`}
       >
         <FolderOpen className="size-3.5" strokeWidth={1.75} />
+        <span className="hidden lg:inline">Open</span>
       </button>
 
       <button

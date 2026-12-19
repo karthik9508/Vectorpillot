@@ -50,10 +50,10 @@ export function DocumentTitle() {
             ? `Last saved ${new Date(lastSavedAt).toLocaleString()}`
             : "This document hasn't been saved yet"
         }
-        className="hidden shrink-0 items-center gap-1.5 text-[10px] text-zinc-500 md:inline-flex"
+        className="inline-flex shrink-0 items-center gap-1.5 text-[10px] text-zinc-500"
       >
         <span className={`size-1.5 rounded-full ${dot}`} />
-        {label}
+        <span className="hidden xl:inline">{label}</span>
       </span>
     </div>
   );

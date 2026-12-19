@@ -15,3 +15,178 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+# VectorPilot agent guide
+
+VectorPilot is a browser-based vector design studio. It has a public marketing
+landing page, Supabase-authenticated accounts, a private SVG editor with drawing,
+text, groups, snapping, barcodes/QR codes, document save/import/export, and an AI
+design agent. Keep the product name **VectorPilot** in UI copy, docs and code.
+
+## Stack
+
+- Next.js 16.5 App Router with Cache Components, Partial Prefetching and Turbopack
+- React 19 + TypeScript (strict) + Tailwind CSS v4 + lucide-react
+- Zustand for editor state and history
+- Supabase Auth + Supabase Postgres via `@supabase/supabase-js` and `@supabase/ssr`
+- No ORM: documents are stored as JSONB columns and queried with the Supabase client
+- npm is the package manager (`package-lock.json`); Node 22+
+
+## Commands
+
+```bash
+npm run dev       # dev server (also regenerates the Next.js blocks above)
+npm run build     # production build; runs TypeScript checking
+npm run start     # serve the production build (run build first)
+npm run lint      # ESLint flat config
+npx tsc --noEmit  # standalone type check
+npm run import:documents -- --email you@example.com  # legacy JSON import
+```
+
+There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
+`build`, and manual/HTTP checks against a dev or production server.
+
+## Routes and auth
+
+| Route | Access | Notes |
+| --- | --- | --- |
+| `/` | public | Landing page |
+| `/login` | public | Combined sign-in / create-account form |
+| `/editor` | signed in | Studio; redirects to `/login?next=/editor` |
+| `/api/auth/signup`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/session` | public | Supabase Auth endpoints |
+| `/api/documents`, `/api/documents/[id]` | signed in | List/save and load/delete |
+| `/api/ai/status`, `/api/ai/plan` | signed in | Planner status and plan generation |
+| `/api/health` | public | Request-time health check |
+
+- `src/proxy.ts` is the Next 16 **proxy** (the replacement for `middleware.ts`).
+  Do not add a `middleware.ts`. It refreshes the `@supabase/ssr` session cookies
+  and fast-redirects `/editor` visits without a valid session.
+- Page guards call `requireUser("/editor")` from `src/lib/auth/server.ts`.
+- API routes call `getApiContext()` (user + authenticated Supabase client) or
+  `getApiUser()`, and return `unauthorizedResponse()` when signed out.
+- The verified user id must always come from `getApiContext()`. Never trust an
+  owner id, user id or session from the request body or query string.
+- Server Components cannot write cookies. Sessions are refreshed by the proxy,
+  and every request creates a fresh Supabase client with `createSupabaseServerClient()`.
+- Signup may require email confirmation: the route returns
+  `{ user, requiresEmailConfirmation: true }` and no session. The form shows a
+  check-inbox notice and the user signs in after confirming. Do not assume
+  `signUp()` always produces a session.
+- Logout revokes the Supabase session and deletes all `sb-*-auth-token*` cookies.
+- Missing Supabase env: auth routes return `503`, protected APIs return `401`,
+  `/editor` redirects to login, and the login page shows a configuration notice.
+- Keep auth error copy friendly and specific: duplicate account → `409`,
+  unconfirmed email → `403`, bad credentials → `401`, rate limit → `429`.
+
+## Supabase database
+
+- Config lives in `src/lib/supabase/config.ts`: `NEXT_PUBLIC_SUPABASE_URL` and
+  `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`).
+- The schema is `supabase/migrations/0001_vectorpilot_documents.sql`:
+  - `public.documents` with `id uuid` PK, `owner_id uuid` → `auth.users`,
+    JSONB `artboard`/`groups`/`shapes`, `shape_count`, `version`, timestamps.
+  - RLS enabled; `anon` revoked; `authenticated` granted CRUD.
+  - Policies compare `(select auth.uid()) = owner_id`.
+- Apply migrations in the Supabase SQL Editor or with `supabase db push`. When
+  changing the schema, add a new numbered migration instead of editing one that
+  may already be applied, then update `src/lib/documents/storage.ts` and the
+  types in `src/lib/documents/model.ts`.
+- `SUPABASE_SERVICE_ROLE_KEY` is server-only and used exclusively by
+  `scripts/import-local-documents.mjs`. Never expose it to browser code.
+- Test connectivity without secrets: `/auth/v1/settings` with the anon key, and
+  querying `rest/v1/documents` (a `PGRST205` error means the migration has not
+  been applied).
+
+## Documents
+
+- App-level documents use camelCase (`ownerId`, `createdAt`) and map to
+  snake_case columns in `storage.ts`.
+- `DOCUMENT_VERSION` is 3. `parseDocumentInput()` in
+  `src/lib/documents/model.ts` validates and normalizes every payload
+  (limits: 10,000 shapes, 4,000 path nodes, 20,000 text characters, 32 MB image
+  data URLs, ±1,000,000 coordinates, 120-character names).
+- Document ids are UUIDs in Postgres. Non-UUID ids and documents owned by another
+  account return `404`; a duplicate id insert (`23505`) also maps to `404` so ids
+  cannot be probed.
+- `shape_count` is derived from `shapes.length` on every save; keep it in sync
+  if the write path changes.
+- `.vectorpilot` files and legacy `.coral` files share the `VectorPilotFile`
+  shape. Preserve both formats when changing document fields.
+- The legacy `.data/documents.json` file is no longer read at runtime. Leave it
+  untouched; it can be imported into an existing account with the import script.
+
+## Editor
+
+- The canvas is SVG-based and coordinates are artboard pixels at 100% zoom.
+  Shapes are kept in z-order in the `shapes` array.
+- Groups are membership on the flat shape list (`groupId`), not a second tree.
+  Clicking a member selects the whole group; exports stay flat.
+- `src/lib/editor/store.ts` (Zustand) is the single source of truth for shapes,
+  groups, selection, viewport, document metadata and history (60 steps).
+- Use `checkpoint()` before a single user-visible mutation, and
+  `runHistoryBatch()` when one action mutates several times (AI apply, bulk code
+  insert, page setup) so it undoes as one step.
+- Workspace theme (dark/grey/light) is an editor preference stored in
+  `localStorage`; it must never be saved into documents or exports.
+- Preserve existing behavior when touching the editor: undo/redo, groups,
+  snapping, alignment/distribution, page setup, barcodes/QR, text editing,
+  exports and `.coral` / `.vectorpilot` compatibility.
+- Adding a shape type touches several places: `src/lib/editor/types.ts`,
+  `factories.ts`, `model.ts` sanitization, `canvas.tsx`, `inspector.tsx`,
+  `svg.ts`, `documents/export.ts`, `documents/pdf.ts`, `import-svg.ts`, and the
+  AI action types/sanitizer/executor. Search for an existing type such as
+  `barcode` or `text` to find every switch and union.
+- Keep canvas rendering, SVG export and PDF export consistent; codes, text and
+  paths are drawn as real vectors, never flattened bitmaps.
+
+## AI design agent
+
+- One constrained plan format (`src/lib/ai/types.ts`) is shared by the offline
+  planner and the optional model provider.
+- Never execute model output directly. Parse it, sanitize every action with
+  `src/lib/ai/actions.ts`, and apply it through `src/lib/ai/executor.ts` inside
+  one history batch.
+- The deterministic offline planner must keep working with no API key. Optional
+  provider env: `VECTORPILOT_AI_API_KEY` (or `OPENAI_API_KEY`),
+  `VECTORPILOT_AI_BASE_URL` (default `https://api.openai.com/v1`),
+  `VECTORPILOT_AI_MODEL` (default `gpt-4o-mini`).
+- AI settings are server-only and are never stored in documents.
+- Adding an AI action means updating the action types, the sanitizer, the
+  executor, the provider prompt/schema, and the offline planner.
+
+## Conventions
+
+- TypeScript strict mode, `@/*` → `src/*`, double quotes, 2-space indentation,
+  trailing commas. Follow the style of the surrounding file.
+- Default to Server Components; add `"use client"` only for interactive UI
+  (editor, dialogs, forms, menus).
+- Next 16 Cache Components: request-time work needs `await connection()` in GET
+  route handlers or `await io()` in helpers used during prerendering
+  (`getCurrentUser()` already does this). `cookies()` is async.
+- API JSON responses that touch user data set
+  `Cache-Control: private, no-store`. Log server failures with `console.error`
+  and return a short, friendly message without internal details.
+- Use ISO strings for timestamps at boundaries.
+- UI follows the existing dark zinc/white-opacity surfaces, lucide icons, the
+  `#FF6B57` accent, accessible labels, disabled/loading states and toast
+  feedback.
+- Keep `.env.example` and `README.md` in sync when adding routes, env vars,
+  migrations or user-facing behavior. `.env*` is gitignored except
+  `.env.example`; never commit `.env`, `.env.local`, `.data/` or `.next/`.
+- When testing against a real Supabase project, avoid creating accounts in the
+  user's project unless asked; email confirmation and email rate limits may
+  apply. Prefer disposable test data and clean it up.
+
+## Verification checklist
+
+1. `npx tsc --noEmit`, `npm run lint`, `npm run build`.
+2. Signed out: `/editor` → `/login?next=%2Feditor`; protected APIs → `401`;
+   `/login` renders without a config warning when env is set.
+3. Signed in: `/editor` renders, session endpoint returns the user, logout
+   revokes the session and clears cookies.
+4. Documents: create → list → get → update → delete; a second account cannot
+   read, overwrite or delete the first account's document (expect `404`).
+5. Exports/imports: SVG import, `.vectorpilot` / `.coral` round-trip, PNG and PDF
+   output still render the document correctly.
+6. AI: status reports the active planner; plan generation works with no API key;
+   applying a plan is a single undo step.
