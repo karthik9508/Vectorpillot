@@ -227,6 +227,11 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   `applyAgentPlan` single history batch. Model failures fall back to the local
   planner with `fallbackReason` shown in the dialog; the HTTP request retries
   once with a minimal payload if a provider rejects JSON mode/temperature.
+- Each plan task can be edited inline before applying
+  (`src/components/editor/ai-task-editor.tsx`); edits are re-validated with
+  `sanitizeAgentAction` before replacing the task action. If a plan was already
+  applied, starting an edit reverts that single history batch only while it is
+  still the latest workspace change, then lets the edited plan be re-applied.
 - AI settings are server-only and are never stored in documents. Never send the
   API key to the client or include it in error responses.
 - Adding an AI action means updating the action types, the sanitizer, the

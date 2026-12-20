@@ -182,6 +182,12 @@ Postgres with row-level security.
   Z` undoes the whole design). Turn off **Apply to workspace automatically** to
   review the task list first and use **Apply plan**; each task reports whether
   it applied or why it was skipped or failed
+- **Edit any task** with its pencil button before applying: change page size
+  and background, shape geometry/radius/colour/opacity, text content and
+  typography, QR/barcode data and colours, move/duplicate offsets, alignment
+  or distribution options. Edited values are re-validated through the same
+  sanitizer. If a plan was already auto-applied, opening the editor reverts
+  that applied batch so you can change a task and apply it again
 - A deterministic offline planner is always available with no API key. It
   understands composite layouts plus commands such as `Add a red rectangle
   320x180 at 100, 120`, `Make the selected layers bold and white`, `Distribute

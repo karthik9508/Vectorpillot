@@ -6,6 +6,7 @@ import {
   Check,
   History,
   Loader2,
+  Pencil,
   Play,
   Sparkles,
   X,
@@ -16,6 +17,7 @@ import { buildAgentContext } from "@/lib/ai/context";
 import { createLocalPlan } from "@/lib/ai/planner";
 import {
   MAX_PROMPT_LENGTH,
+  type AgentAction,
   type AgentApplyOutcome,
   type AgentPlan,
   type AgentPlanResponse,
@@ -26,6 +28,11 @@ import {
 import { useEditorStore } from "@/lib/editor/store";
 import { useToastStore } from "@/lib/ui/toast";
 import { useUiStore } from "@/lib/ui/store";
+import {
+  AiTaskEditor,
+  describeTaskAction,
+  hasEditableTaskFields,
+} from "./ai-task-editor";
 
 const HISTORY_KEY = "vectorpilot:ai-history";
 const MAX_HISTORY = 5;
@@ -125,11 +132,18 @@ function DialogBody() {
   const [autoApply, setAutoApply] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<AgentApplyOutcome | null>(null);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editedTaskIds, setEditedTaskIds] = useState<string[]>([]);
   const [history, setHistory] = useState<string[]>(() => readHistory());
   const [statusLoading, setStatusLoading] = useState(true);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const requestIdRef = useRef(0);
+  const appliedRevertRef = useRef<{
+    past: unknown;
+    revision: number;
+    canUndo: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -179,6 +193,9 @@ function DialogBody() {
     setError(null);
     setFallback(false);
     setFallbackReason(null);
+    setEditingTaskId(null);
+    setEditedTaskIds([]);
+    appliedRevertRef.current = null;
   };
 
   const updatePrompt = (value: string) => {
@@ -199,8 +216,22 @@ function DialogBody() {
 
   const applyPlanTasks = (target: AgentPlan) => {
     if (target.tasks.length === 0) return;
+    const before = useEditorStore.getState();
+    const pastBefore = before.past;
     const result = applyAgentPlan(target);
+    const after = useEditorStore.getState();
+    // Remember whether the plan created its own undo checkpoint so task edits
+    // can revert it safely, but only while it is still the latest change.
+    appliedRevertRef.current =
+      result.applied > 0
+        ? {
+            past: after.past,
+            revision: after.revision,
+            canUndo: after.past !== pastBefore && after.past.length > 0,
+          }
+        : null;
     setOutcome(result);
+    setEditingTaskId(null);
     if (result.applied > 0 && result.failed === 0) {
       pushToast(
         `Applied ${result.applied} AI ${result.applied === 1 ? "task" : "tasks"}`,
@@ -214,6 +245,50 @@ function DialogBody() {
     } else if (result.failed > 0) {
       pushToast("The AI plan could not be applied", "error");
     }
+  };
+
+  const startEditTask = (taskId: string) => {
+    if (outcome) {
+      const revert = appliedRevertRef.current;
+      if (revert?.canUndo) {
+        const current = useEditorStore.getState();
+        if (
+          current.past !== revert.past ||
+          current.revision !== revert.revision
+        ) {
+          pushToast(
+            "The workspace changed after this plan was applied. Undo those changes first, or regenerate with auto-apply off.",
+            "error",
+          );
+          return;
+        }
+        current.undo();
+        pushToast(
+          "Reverted the applied design so you can edit tasks. Apply plan to add it again.",
+          "info",
+        );
+      }
+      appliedRevertRef.current = null;
+      setOutcome(null);
+    }
+    setEditingTaskId(taskId);
+  };
+
+  const saveTaskEdit = (taskId: string, action: AgentAction) => {
+    setPlan((current) =>
+      current
+        ? {
+            ...current,
+            tasks: current.tasks.map((task) =>
+              task.id === taskId ? { ...task, action } : task,
+            ),
+          }
+        : current,
+    );
+    setEditedTaskIds((current) =>
+      current.includes(taskId) ? current : [...current, taskId],
+    );
+    setEditingTaskId(null);
   };
 
   const generate = async (rawPrompt?: string) => {
@@ -233,6 +308,9 @@ function DialogBody() {
     setPlan(null);
     setFallback(false);
     setFallbackReason(null);
+    setEditingTaskId(null);
+    setEditedTaskIds([]);
+    appliedRevertRef.current = null;
 
     const state = useEditorStore.getState();
     const context = buildAgentContext({
@@ -348,8 +426,8 @@ function DialogBody() {
               </h2>
               <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-500">
                 Describe a design or edit in plain language. Generate editable
-                layers in the workspace, applied as one undo step; turn off
-                auto-apply to review tasks first.
+                layers in the workspace as one undo step, or turn off
+                auto-apply to review and edit tasks first.
               </p>
             </div>
           </div>
@@ -557,7 +635,7 @@ function DialogBody() {
                     </span>
                   ) : (
                     <span className="rounded-full bg-[#ff6b57]/10 px-2 py-0.5 text-[9px] font-medium uppercase tracking-wide text-[#ff9a8c]">
-                      Review
+                      {editedTaskIds.length > 0 ? "Edited" : "Review"}
                     </span>
                   )}
                 </div>
@@ -578,56 +656,97 @@ function DialogBody() {
                 <ol className="space-y-1.5">
                   {plan.tasks.map((task, index) => {
                     const result = resultById.get(task.id);
+                    const editing = editingTaskId === task.id;
+                    const edited = editedTaskIds.includes(task.id);
+                    const detail = edited
+                      ? describeTaskAction(task.action)
+                      : task.detail;
                     return (
                       <li
                         key={task.id}
-                        className={`flex items-start gap-3 rounded-xl border px-3 py-2.5 ${
+                        className={`rounded-xl border px-3 py-2.5 ${
                           result?.status === "failed"
                             ? "border-red-400/20 bg-red-400/[0.06]"
                             : result?.status === "done"
                               ? "border-emerald-400/15 bg-emerald-400/[0.04]"
-                              : "border-white/5 bg-white/[0.02]"
+                              : editing
+                                ? "border-[#ff6b57]/30 bg-[#ff6b57]/[0.04]"
+                                : "border-white/5 bg-white/[0.02]"
                         }`}
                       >
-                        <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-md bg-white/[0.05] text-[10px] tabular-nums text-zinc-500">
-                          {index + 1}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <p className="text-[11px] font-medium text-zinc-200">
-                              {task.title}
-                            </p>
-                            <span className="rounded border border-white/10 bg-white/[0.03] px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-zinc-500">
-                              {actionLabel(actionKind(task))}
-                            </span>
+                        <div className="flex items-start gap-3">
+                          <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-md bg-white/[0.05] text-[10px] tabular-nums text-zinc-500">
+                            {index + 1}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-[11px] font-medium text-zinc-200">
+                                {task.title}
+                              </p>
+                              <span className="rounded border border-white/10 bg-white/[0.03] px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-zinc-500">
+                                {actionLabel(actionKind(task))}
+                              </span>
+                              {edited && (
+                                <span className="rounded bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-amber-300">
+                                  Edited
+                                </span>
+                              )}
+                            </div>
+                            {detail && (
+                              <p className="mt-0.5 break-words text-[10px] leading-relaxed text-zinc-500">
+                                {detail}
+                              </p>
+                            )}
+                            {result?.message && (
+                              <p
+                                className={`mt-1 text-[10px] ${
+                                  result.status === "failed"
+                                    ? "text-red-300"
+                                    : "text-emerald-300"
+                                }`}
+                              >
+                                {result.message}
+                              </p>
+                            )}
                           </div>
-                          {task.detail && (
-                            <p className="mt-0.5 break-words text-[10px] leading-relaxed text-zinc-500">
-                              {task.detail}
-                            </p>
-                          )}
-                          {result?.message && (
-                            <p
-                              className={`mt-1 text-[10px] ${
-                                result.status === "failed"
-                                  ? "text-red-300"
-                                  : "text-emerald-300"
+                          {hasEditableTaskFields(task.action) && (
+                            <button
+                              type="button"
+                              onClick={() => startEditTask(task.id)}
+                              aria-label={`Edit task: ${task.title}`}
+                              title={
+                                outcome && !editing
+                                  ? "Edit task (reverts the applied design so you can re-apply it)"
+                                  : "Edit task"
+                              }
+                              className={`grid size-6 shrink-0 place-items-center rounded-md border transition-colors ${
+                                editing
+                                  ? "border-[#ff6b57]/40 bg-[#ff6b57]/10 text-[#ff9a8c]"
+                                  : "border-white/10 bg-white/[0.03] text-zinc-500 hover:bg-white/[0.07] hover:text-white"
                               }`}
                             >
-                              {result.message}
-                            </p>
+                              <Pencil className="size-3" strokeWidth={1.75} />
+                            </button>
+                          )}
+                          {result?.status === "done" && (
+                            <Check
+                              className="mt-0.5 size-3.5 shrink-0 text-emerald-300"
+                              strokeWidth={2}
+                            />
+                          )}
+                          {result?.status === "failed" && (
+                            <XCircle
+                              className="mt-0.5 size-3.5 shrink-0 text-red-300"
+                              strokeWidth={2}
+                            />
                           )}
                         </div>
-                        {result?.status === "done" && (
-                          <Check
-                            className="mt-0.5 size-3.5 shrink-0 text-emerald-300"
-                            strokeWidth={2}
-                          />
-                        )}
-                        {result?.status === "failed" && (
-                          <XCircle
-                            className="mt-0.5 size-3.5 shrink-0 text-red-300"
-                            strokeWidth={2}
+                        {editing && (
+                          <AiTaskEditor
+                            key={`${task.id}:${JSON.stringify(task.action)}`}
+                            task={task}
+                            onSave={(action) => saveTaskEdit(task.id, action)}
+                            onCancel={() => setEditingTaskId(null)}
                           />
                         )}
                       </li>
@@ -647,7 +766,7 @@ function DialogBody() {
                 : "No changes were applied. Review the task messages above."
               : autoApply
                 ? "Generated layers are added to the workspace as one undoable step."
-                : "Review the plan first; applying adds normal layers as one undo step."}
+                : "Review or edit plan tasks; applying adds normal layers as one undo step."}
           </p>
           <div className="flex items-center gap-2">
             <button
