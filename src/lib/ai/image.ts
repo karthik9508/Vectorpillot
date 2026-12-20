@@ -14,7 +14,7 @@
  * Environment variables (all optional):
  *   VECTORPILOT_IMAGE_API_KEY (or OPENAI_IMAGE_API_KEY / OPENAI_API_KEY)
  *   VECTORPILOT_IMAGE_BASE_URL (default https://api.openai.com/v1)
- *   VECTORPILOT_IMAGE_MODEL (default gpt-image-1)
+ *   VECTORPILOT_IMAGE_MODEL (default gpt-image-2)
  *   VECTORPILOT_IMAGE_SIZE (default auto: square, portrait or landscape from the slot)
  *   VECTORPILOT_IMAGE_QUALITY (default low for gpt-image models)
  */
@@ -45,7 +45,7 @@ export type ImageDesignContext = {
 };
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
-const DEFAULT_MODEL = "gpt-image-1";
+const DEFAULT_MODEL = "gpt-image-2";
 const IMAGE_TIMEOUT_MS = 90_000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_IMAGE_PROMPT_CHARS = 1200;

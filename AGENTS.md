@@ -226,7 +226,7 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   per plan): `VECTORPILOT_IMAGE_API_KEY` (or `OPENAI_IMAGE_API_KEY` /
   `OPENAI_API_KEY`), `VECTORPILOT_IMAGE_BASE_URL` (default
   `https://api.openai.com/v1`), `VECTORPILOT_IMAGE_MODEL` (default
-  `gpt-image-1`), `VECTORPILOT_IMAGE_SIZE` (default auto: square, portrait or
+  `gpt-image-2`), `VECTORPILOT_IMAGE_SIZE` (default auto: square, portrait or
   landscape from the image layer slot and approved brief) and
   `VECTORPILOT_IMAGE_QUALITY` (defaults to `low` for `gpt-image*` models).
   Image tasks are attached server-side after sanitization as validated

@@ -182,7 +182,7 @@ Postgres with row-level security.
   illustration, artwork, logo graphic, mascot or background image, the planner
   can add one `create-image` task (explicit commands such as `Generate a
   minimalist illustration of a paper boat` also work offline). An OpenAI image
-  model (`gpt-image-1` by default) generates it on the server and it is inserted
+  model (`gpt-image-2` by default) generates it on the server and it is inserted
   as a normal editable Image layer; vector shapes, text, QR codes and barcodes
   stay real editable layers. Each plan generates at most one image to keep image
   use sparing, and if the image provider is not configured the image task is
@@ -379,7 +379,7 @@ separate OpenAI-compatible image provider. Add an OpenAI key to `.env.local`:
 ```bash
 VECTORPILOT_IMAGE_API_KEY=sk-...                    # OpenAI key; not the DeepSeek key
 VECTORPILOT_IMAGE_BASE_URL=https://api.openai.com/v1  # optional
-VECTORPILOT_IMAGE_MODEL=gpt-image-1                 # optional; e.g. dall-e-3 or gpt-image-1-mini
+VECTORPILOT_IMAGE_MODEL=gpt-image-2                 # optional; e.g. gpt-image-2 or gpt-image-1-mini
 VECTORPILOT_IMAGE_SIZE=1024x1024                    # optional; default auto-fits the image slot
 VECTORPILOT_IMAGE_QUALITY=low                       # optional; defaults to low for gpt-image models
 ```
