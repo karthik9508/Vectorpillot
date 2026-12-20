@@ -1342,7 +1342,7 @@ export function Canvas() {
               <kbd className="rounded border border-white/15 bg-white/10 px-1 font-sans text-[10px] text-zinc-300">
                 Space
               </kbd>{" "}
-              to pan, and import an image from the toolbar.
+              to pan, and import an image, SVG or PDF from the toolbar.
             </p>
           </div>
         </div>

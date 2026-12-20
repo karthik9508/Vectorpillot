@@ -112,6 +112,11 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   if the write path changes.
 - `.vectorpilot` files and legacy `.coral` files share the `VectorPilotFile`
   shape. Preserve both formats when changing document fields.
+- System import accepts images, SVG, `.vectorpilot`/`.coral`/JSON and PDF.
+  Raster images are added as image layers; SVG and VectorPilot documents replace
+  the canvas; PDFs render their first page with `pdfjs-dist` in
+  `import-pdf.ts` into a full-page PNG image layer and set the artboard to the
+  PDF page size at 96 DPI. Multi-page PDFs import page 1 with a notice.
 - The legacy `.data/documents.json` file is no longer read at runtime. Leave it
   untouched; it can be imported into an existing account with the import script.
 

@@ -220,6 +220,10 @@ Postgres with row-level security.
     re-encoded so documents stay compact; transparency is preserved.
   - `.vectorpilot` / `.json` VectorPilot documents (legacy `.coral` files also
     import), restoring artboard and layers
+  - **PDF documents**: the first page is rendered with PDF.js as a full-page
+    image layer, replaces the canvas, and adopts the PDF page size (mapped to
+    96 DPI). Multi-page PDFs import page 1 with a notice; password-protected
+    PDFs are rejected with a clear message.
   - `.svg` artwork, converting `path`, `rect`, `circle`, `ellipse`, `line` and
     `text` elements (nested groups, transforms and inherited paint are baked into
     the shapes; path data supports moves, lines, cubic, smooth, quadratic and
@@ -406,6 +410,7 @@ src/lib/documents/
   pdf.ts                            Dependency-free vector PDF writer
   import.ts                         System file import entry point
   import-image.ts                   Raster images → data URLs
+  import-pdf.ts                     PDF first page → PNG image layer (PDF.js)
   import-svg.ts                     SVG parser → editor shapes
 src/lib/ui/
   store.ts                          Dialog UI state

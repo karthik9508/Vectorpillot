@@ -640,7 +640,7 @@ export default function LandingPage() {
               { icon: LayoutGrid, label: "Bulk code sheets" },
               { icon: Type, label: "Editable text" },
               { icon: ImageIcon, label: "Image layers" },
-              { icon: FileText, label: "PDF export" },
+              { icon: FileText, label: "PDF import & export" },
               { icon: Braces, label: ".vectorpilot files" },
             ].map((chip) => {
               const Icon = chip.icon;

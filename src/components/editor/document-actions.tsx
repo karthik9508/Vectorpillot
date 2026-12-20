@@ -104,7 +104,7 @@ export function DocumentActions() {
   };
 
   const handleFile = async (file: File) => {
-    // Images are added as a layer; documents replace the canvas.
+    // Images are added as a layer; documents and PDFs replace the canvas.
     if (
       !isRasterImageFile(file) &&
       hasUnsavedChanges() &&
@@ -148,7 +148,7 @@ export function DocumentActions() {
       <button
         type="button"
         onClick={() => fileRef.current?.click()}
-        title="Import an image, SVG or .vectorpilot file from your computer"
+        title="Import an image, SVG, PDF or .vectorpilot file from your computer"
         aria-label="Import from system"
         className={`${SECONDARY_BUTTON} px-2`}
       >
@@ -158,7 +158,7 @@ export function DocumentActions() {
       <input
         ref={fileRef}
         type="file"
-        accept=".svg,.vectorpilot,.coral,.json,image/*,application/json"
+        accept=".svg,.vectorpilot,.coral,.json,.pdf,image/*,application/pdf,application/json"
         aria-label="Choose a file to import"
         className="sr-only"
         onChange={(event) => {
