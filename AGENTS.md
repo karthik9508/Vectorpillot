@@ -174,6 +174,25 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   Both modes share `layoutText`, `textLineX` and `textLineY` across the canvas,
   SVG/PDF export and the size badges. AI `create-text` actions stay paragraph
   because their alignment and placement assume an explicit wrap width.
+- Built-in text fonts live in `TEXT_FONT_OPTIONS` (`src/lib/editor/text.ts`) with
+  self-hosted WOFF files in `public/fonts` (licenses in
+  `public/fonts/LICENSES.txt`) and `@font-face` rules in `src/app/fonts.css`,
+  imported by `src/app/layout.tsx`. Keep the existing `sans`/`serif`/`mono`
+  stacks first and unchanged for document compatibility; add new bundled fonts
+  to `TEXT_FONT_OPTIONS`, copy their WOFF files and add matching `@font-face`
+  rules.
+- Custom fonts are installed in `fonts-dialog.tsx` and managed by
+  `src/lib/editor/fonts.ts`: TTF/OTF/WOFF/WOFF2 validation, `FontFace` loading
+  and IndexedDB persistence under `vectorpilot-fonts`. They are browser-local
+  preferences and must never be saved into documents or exports as font data;
+  text layers store only the CSS stack. Missing stacks must show
+  `(not installed)` in the inspector and fall back through the stack.
+- SVG/PNG exports embed used font data with `buildExportFontCss`; PDF embeds
+  TrueType/WOFF fonts through `src/lib/documents/pdf-fonts.ts` and falls back to
+  the base-14 fonts for WOFF2/OTF and system stacks. Call
+  `clearTextMeasureCache()` when font faces load or fonts are installed/removed
+  so text re-measures. AI `normalizeFontFamily` accepts bundled ids, labels and
+  family names; keep the provider prompt font list in sync.
 - Preserve existing behavior when touching the editor: undo/redo, groups,
   snapping, alignment/distribution, page setup, barcodes/QR, text editing,
   exports and `.coral` / `.vectorpilot` compatibility.

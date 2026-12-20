@@ -79,15 +79,29 @@ Postgres with row-level security.
   hug the measured glyphs, and it grows live while you type; paragraph text
   wraps at the frame width (long words break) and its height follows the lines
 - Typography panel: content, **Text type** (`Artistic` / `Paragraph`), font
-  family (sans/serif/mono), size, weight, italic, left/center/right alignment,
+  family grouped by category, size, weight, italic, left/center/right alignment,
   line height and text color
+- **Bundled fonts**: 17 self-hosted typefaces (Inter, Roboto, Open Sans,
+  Montserrat, Poppins, Lato, Oswald, Bebas Neue, Playfair Display, Merriweather,
+  Lora, Libre Baskerville, JetBrains Mono, Space Mono, Dancing Script, Pacifico
+  and Lobster) plus the system Georgia/Times serif and monospace stacks; font
+  licenses are included in `public/fonts/LICENSES.txt`
+- **Fonts manager**: open it from the Typography panel or the Document panel to
+  install custom fonts from a TTF, OTF, WOFF or WOFF2 file (15 MB max) or from a
+  direct font-file or CSS stylesheet URL such as a Google Fonts link. Installed
+  fonts are saved in this browser (IndexedDB, up to 40) and appear in the Font
+  menu; they are not written into documents, so another browser shows
+  `(not installed)` and uses the fallback stack until the font is installed
+  there. Fonts can be removed from the same dialog.
+- SVG and PNG exports embed the fonts used by visible text layers. PDF embeds
+  bundled and installed TTF/WOFF fonts as TrueType; WOFF2/OTF files and system
+  fonts fall back to the base-14 Helvetica/Times/Courier PDF fonts
 - Resize handles on paragraph text reflow the wrap width; on artistic text a
   vertical handle scales the type size and a side handle scales the text through
   its width
-- Text exports as native `<text>` elements in SVG and as selectable text in PDF
-  (mapped to the base-14 Helvetica/Times/Courier fonts), and imports from SVG
-  `<text>` elements as artistic text with transforms, anchors and font
-  attributes baked in
+- Text exports as native `<text>` elements in SVG and as selectable text in PDF,
+  and imports from SVG `<text>` elements as artistic text with transforms,
+  anchors and font attributes baked in
 
 ### Groups, alignment & snapping (Stage 5)
 

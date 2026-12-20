@@ -147,7 +147,7 @@ export async function downloadDesign(format: DownloadFormat): Promise<void> {
 
   try {
     if (format === "svg") {
-      const filename = exportSvgFile(documentName, shapes, artboard);
+      const filename = await exportSvgFile(documentName, shapes, artboard);
       toast(`Downloaded ${filename}`, "success");
       return;
     }

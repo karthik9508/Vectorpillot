@@ -16,7 +16,7 @@ export function openAiPrompt(): string {
     '- {"type":"create-rect","x"?:number,"y"?:number,"width"?:number,"height"?:number,"radius"?:number,"fill"?:hexColor,"opacity"?:number,"name"?:string}',
     '- {"type":"create-ellipse","x"?:number,"y"?:number,"width"?:number,"height"?:number,"fill"?:hexColor,"opacity"?:number,"name"?:string}',
     '- {"type":"create-line","x1"?:number,"y1"?:number,"x2"?:number,"y2"?:number,"stroke"?:hexColor,"strokeWidth"?:number,"name"?:string}',
-    '- {"type":"create-text","text":string,"x"?:number,"y"?:number,"width"?:number,"fontSize"?:number,"fontFamily"?:"sans"|"serif"|"mono","fontWeight"?:100-900,"fontStyle"?:"normal"|"italic","align"?:"left"|"center"|"right","lineHeight"?:number,"fill"?:hexColor,"opacity"?:number,"name"?:string}',
+    '- {"type":"create-text","text":string,"x"?:number,"y"?:number,"width"?:number,"fontSize"?:number,"fontFamily"?:string,"fontWeight"?:100-900,"fontStyle"?:"normal"|"italic","align"?:"left"|"center"|"right","lineHeight"?:number,"fill"?:hexColor,"opacity"?:number,"name"?:string}',
     '- {"type":"create-qr","data":string,"x"?:number,"y"?:number,"size"?:number,"fill"?:hexColor,"background"?:hexColor,"quietZone"?:0-16,"errorCorrection"?:"L"|"M"|"Q"|"H","moduleShape"?:"square"|"rounded"|"dots","name"?:string}',
     '- {"type":"create-barcode","data":string,"format"?:"code128"|"code39"|"ean13"|"ean8"|"upca"|"itf","x"?:number,"y"?:number,"width"?:number,"height"?:number,"showText"?:boolean,"fill"?:hexColor,"background"?:hexColor,"quietZone"?:0-32,"name"?:string}',
     '- {"type":"update-target","target"?:Target,"patch":{name?,fill?,stroke?,strokeWidth?,opacity?,visible?,radius?,width?,height?,text?,fontSize?,fontFamily?,fontWeight?,fontStyle?,align?,lineHeight?,data?,format?,errorCorrection?,moduleShape?,showText?,background?,quietZone?}}',
@@ -36,7 +36,7 @@ export function openAiPrompt(): string {
     "- Text layers need explicit wrap width, sensible font sizes and readable contrast against the page background.",
     "- For QR codes use a short URL or text (default https://vectorpilot.app). For barcodes respect format rules (EAN-13/EAN-8/UPC-A digits, Code 39 uppercase letters/digits).",
     "- Only reference layers that exist in the supplied document context, or use selection/last/created/all/type.",
-    "- Font family values: use the literal names 'sans', 'serif' or 'mono' where possible.",
+    "- Font family values: use 'sans' (Inter), 'serif' (Georgia), 'mono' (system monospace), or a bundled font id: 'roboto', 'open-sans', 'montserrat', 'poppins', 'lato', 'oswald', 'bebas-neue', 'playfair-display', 'merriweather', 'lora', 'libre-baskerville', 'jetbrains-mono', 'space-mono', 'dancing-script', 'pacifico', 'lobster'. Default to 'sans'.",
     "- Keep names short because they appear in the layers panel. Respond with valid JSON only.",
   ].join("\n");
 }

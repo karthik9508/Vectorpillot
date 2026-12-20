@@ -11,10 +11,19 @@
 
 import { barcodeGeometry, qrGeometry } from "@/lib/editor/codes";
 import {
+  resolveExportFontForText,
+  type ResolvedExportFont,
+} from "@/lib/editor/fonts";
+import {
   layoutText,
   textLineX,
   textLineY,
 } from "@/lib/editor/text";
+import {
+  decodeFontBytesToSfnt,
+  parseSfntFont,
+  type SfntFont,
+} from "./pdf-fonts";
 import type {
   Artboard,
   BarcodeShape,
@@ -53,6 +62,18 @@ type PdfImage = {
     data: Uint8Array;
     filter: "/FlateDecode" | null;
   } | null;
+};
+
+type EmbeddedFontState = {
+  resourceName: string;
+  baseFont: string;
+  sfnt: SfntFont;
+  ttfBytes: Uint8Array;
+  compressed: { data: Uint8Array; filter: "/FlateDecode" | null } | null;
+  /** Glyphs drawn in the document: glyph id -> first Unicode code point. */
+  usedGlyphs: Map<number, number>;
+  /** Advance widths in font units for every used glyph. */
+  usedWidths: Map<number, number>;
 };
 
 const NAMED_COLORS: Record<string, string> = {
@@ -387,11 +408,33 @@ function pdfString(value: string): string {
   return `(${out})`;
 }
 
+function encodeEmbeddedGlyphs(
+  state: EmbeddedFontState,
+  line: string,
+): string {
+  let hex = "";
+
+  for (const char of line) {
+    const codePoint = char.codePointAt(0) ?? 0;
+    const glyphId = state.sfnt.glyphForCodePoint(codePoint);
+    if (glyphId !== 0 && !state.usedGlyphs.has(glyphId)) {
+      state.usedGlyphs.set(glyphId, codePoint);
+    }
+    if (!state.usedWidths.has(glyphId)) {
+      state.usedWidths.set(glyphId, state.sfnt.advanceWidth(glyphId));
+    }
+    hex += glyphId.toString(16).padStart(4, "0");
+  }
+
+  return hex;
+}
+
 function textContent(
   shape: TextShape,
   artboard: Artboard,
   fontName: string,
   opacityName: string | null,
+  embedded: EmbeddedFontState | null = null,
 ): string {
   const color = parseColor(shape.fill);
   const layout = layoutText(shape);
@@ -412,12 +455,79 @@ function textContent(
     const y = (artboard.height - textLineY(shape, layout, index)) * PT_PER_PX;
     operators.push(
       `1 0 0 1 ${num(x)} ${num(y)} Tm`,
-      `${pdfString(line)} Tj`,
+      embedded
+        ? `<${encodeEmbeddedGlyphs(embedded, line)}> Tj`
+        : `${pdfString(line)} Tj`,
     );
   });
 
   operators.push("ET", "Q");
   return operators.join("\n");
+}
+
+function textFontKey(shape: TextShape): string {
+  return `${shape.fontFamily}\u0000${shape.fontWeight}\u0000${shape.fontStyle}`;
+}
+
+function shortHash(value: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36).toUpperCase().slice(0, 6);
+}
+
+function embeddedBaseFontName(font: ResolvedExportFont): string {
+  const family = font.cssFamily.replace(/[^A-Za-z0-9]/g, "") || "Font";
+  const style = `${font.weight}${font.style === "italic" ? "Italic" : ""}`;
+  return `VP${family}${style}-${shortHash(font.cacheKey)}`;
+}
+
+function unicodeHex(value: string): string {
+  let out = "";
+  for (let index = 0; index < value.length; index += 1) {
+    out += value.charCodeAt(index).toString(16).padStart(4, "0");
+  }
+  return out;
+}
+
+function buildToUnicodeCMap(state: EmbeddedFontState): string {
+  const entries = [...state.usedGlyphs.entries()].sort(
+    (a, b) => a[0] - b[0],
+  );
+  const lines = [
+    "/CIDInit /ProcSet findresource begin",
+    "12 dict begin",
+    "begincmap",
+    "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
+    "/CMapName /Adobe-Identity-UCS def",
+    "/CMapType 2 def",
+    "1 begincodespacerange",
+    "<0000> <FFFF>",
+    "endcodespacerange",
+  ];
+
+  for (let offset = 0; offset < entries.length; offset += 100) {
+    const chunk = entries.slice(offset, offset + 100);
+    lines.push(`${chunk.length} beginbfchar`);
+    for (const [glyphId, codePoint] of chunk) {
+      lines.push(
+        `<${glyphId.toString(16).padStart(4, "0")}> <${unicodeHex(
+          String.fromCodePoint(codePoint),
+        )}>`,
+      );
+    }
+    lines.push("endbfchar");
+  }
+
+  lines.push(
+    "endcmap",
+    "CMapName currentdict /CMap defineresource pop",
+    "end",
+    "end",
+  );
+  return lines.join("\n");
 }
 
 function imageContent(
@@ -995,13 +1105,64 @@ export async function buildPdfDocumentBlob(pages: PdfPage[]): Promise<Blob> {
     }
   }
 
-  // Text uses the PDF base-14 fonts, registered once per requested variant.
-  const fontNames = new Map<string, string>();
+  // Resolve embedded fonts for visible text layers. Bundled TrueType/WOFF
+  // fonts and installed TTF/WOFF fonts are embedded; unsupported faces fall
+  // back to the PDF base-14 fonts.
+  let fontResourceCount = 0;
+  const allocateFontName = () => `/F${++fontResourceCount}`;
+  const embeddedStates = new Map<string, EmbeddedFontState>();
+  const failedFonts = new Set<string>();
+  const resolvedByShapeKey = new Map<string, ResolvedExportFont | null>();
+  const embeddedByShapeKey = new Map<string, EmbeddedFontState | null>();
+
+  for (const page of pageViews) {
+    for (const shape of page.visible) {
+      if (shape.type !== "text" || !shape.text) continue;
+      const shapeKey = textFontKey(shape);
+      if (embeddedByShapeKey.has(shapeKey)) continue;
+
+      let resolved = resolvedByShapeKey.get(shapeKey);
+      if (resolved === undefined) {
+        resolved = await resolveExportFontForText(shape);
+        resolvedByShapeKey.set(shapeKey, resolved);
+      }
+
+      let state: EmbeddedFontState | null = null;
+      if (resolved && !failedFonts.has(resolved.cacheKey)) {
+        state = embeddedStates.get(resolved.cacheKey) ?? null;
+        if (!state) {
+          const sfntBytes = await decodeFontBytesToSfnt(
+            resolved.bytes,
+            resolved.format,
+          );
+          const sfnt = sfntBytes ? parseSfntFont(sfntBytes) : null;
+          if (sfntBytes && sfnt) {
+            state = {
+              resourceName: allocateFontName(),
+              baseFont: embeddedBaseFontName(resolved),
+              sfnt,
+              ttfBytes: sfntBytes,
+              compressed: null,
+              usedGlyphs: new Map(),
+              usedWidths: new Map(),
+            };
+            embeddedStates.set(resolved.cacheKey, state);
+          } else {
+            failedFonts.add(resolved.cacheKey);
+          }
+        }
+      }
+      embeddedByShapeKey.set(shapeKey, state);
+    }
+  }
+
+  // Text falls back to the PDF base-14 fonts, one resource per variant.
+  const baseFontNames = new Map<string, string>();
   const fontForBase = (baseFont: string) => {
-    let name = fontNames.get(baseFont);
+    let name = baseFontNames.get(baseFont);
     if (!name) {
-      name = `/F${fontNames.size + 1}`;
-      fontNames.set(baseFont, name);
+      name = allocateFontName();
+      baseFontNames.set(baseFont, name);
     }
     return name;
   };
@@ -1054,17 +1215,23 @@ export async function buildPdfDocumentBlob(pages: PdfPage[]): Promise<Blob> {
 
     for (const shape of visible) {
       if (shape.type !== "text") continue;
+      const embedded = embeddedByShapeKey.get(textFontKey(shape)) ?? null;
       const body = textContent(
         shape,
         artboard,
-        fontFor(shape),
+        embedded ? embedded.resourceName : fontFor(shape),
         opacityNames.get(shape) ?? null,
+        embedded,
       );
       if (body) content.push(body);
     }
 
     return `${content.join("\n")}\n`;
   });
+
+  for (const state of embeddedStates.values()) {
+    state.compressed = await compress(state.ttfBytes);
+  }
 
   const pageIds = pageViews.map((_page, index) => index + 3);
   let idCursor = 3 + pageViews.length;
@@ -1077,10 +1244,18 @@ export async function buildPdfDocumentBlob(pages: PdfPage[]): Promise<Blob> {
     const smaskId = entry.image.smask ? idCursor++ : null;
     return { ...entry, id, smaskId };
   });
-  const fontObjects = [...fontNames.entries()].map(([baseFont, name]) => ({
+  const fontObjects = [...baseFontNames.entries()].map(([baseFont, name]) => ({
     baseFont,
     name,
     id: idCursor++,
+  }));
+  const embeddedFontObjects = [...embeddedStates.values()].map((state) => ({
+    state,
+    type0Id: idCursor++,
+    cidId: idCursor++,
+    descriptorId: idCursor++,
+    fileId: idCursor++,
+    toUnicodeId: idCursor++,
   }));
   const contentIds = pageStreams.map(() => idCursor++);
   const maxId = idCursor - 1;
@@ -1095,8 +1270,15 @@ export async function buildPdfDocumentBlob(pages: PdfPage[]): Promise<Blob> {
         .map((entry) => `${entry.name} ${entry.id} 0 R`)
         .join(" ")} >>`
     : "";
-  const fontResource = fontObjects.length
-    ? ` /Font << ${fontObjects
+  const fontResourceEntries = [
+    ...fontObjects.map((entry) => ({ name: entry.name, id: entry.id })),
+    ...embeddedFontObjects.map((entry) => ({
+      name: entry.state.resourceName,
+      id: entry.type0Id,
+    })),
+  ];
+  const fontResource = fontResourceEntries.length
+    ? ` /Font << ${fontResourceEntries
         .map((entry) => `${entry.name} ${entry.id} 0 R`)
         .join(" ")} >>`
     : "";
@@ -1123,6 +1305,62 @@ export async function buildPdfDocumentBlob(pages: PdfPage[]): Promise<Blob> {
   for (const entry of fontObjects) {
     objects.set(entry.id, [
       `<< /Type /Font /Subtype /Type1 /BaseFont /${entry.baseFont} /Encoding /WinAnsiEncoding >>`,
+    ]);
+  }
+
+  for (const entry of embeddedFontObjects) {
+    const { state, type0Id, cidId, descriptorId, fileId, toUnicodeId } = entry;
+    const { sfnt } = state;
+    const scale = 1000 / sfnt.unitsPerEm;
+    const bbox = [
+      sfnt.bbox.xMin,
+      sfnt.bbox.yMin,
+      sfnt.bbox.xMax,
+      sfnt.bbox.yMax,
+    ].map((value) => Math.round(value * scale));
+    const ascent = Math.round(sfnt.ascender * scale);
+    const descent = Math.round(sfnt.descender * scale);
+    const capHeight = Math.round(sfnt.capHeight * scale);
+    const widths = [...state.usedWidths.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(
+        ([glyphId, width]) =>
+          `${glyphId} [${num(width * scale)}]`,
+      )
+      .join(" ");
+    const cmap = textEncoder.encode(buildToUnicodeCMap(state));
+    const fontFile = state.compressed;
+
+    objects.set(type0Id, [
+      `<< /Type /Font /Subtype /Type0 /BaseFont /${state.baseFont} /Encoding /Identity-H /DescendantFonts [${cidId} 0 R] /ToUnicode ${toUnicodeId} 0 R >>`,
+    ]);
+    objects.set(cidId, [
+      `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${state.baseFont} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descriptorId} 0 R /CIDToGIDMap /Identity /DW 1000 /W [${widths}] >>`,
+    ]);
+    objects.set(descriptorId, [
+      `<< /Type /FontDescriptor /FontName /${state.baseFont} /Flags 32 /FontBBox [${bbox.join(
+        " ",
+      )}] /ItalicAngle ${num(sfnt.italicAngle)} /Ascent ${ascent} /Descent ${descent} /CapHeight ${capHeight} /StemV 80 /FontFile2 ${fileId} 0 R >>`,
+    ]);
+    if (fontFile) {
+      objects.set(fileId, [
+        `<< /Length ${fontFile.data.length}${
+          fontFile.filter ? ` /Filter ${fontFile.filter}` : ""
+        } /Length1 ${state.ttfBytes.length} >>\nstream\n`,
+        fontFile.data,
+        "\nendstream",
+      ]);
+    } else {
+      objects.set(fileId, [
+        `<< /Length ${state.ttfBytes.length} /Length1 ${state.ttfBytes.length} >>\nstream\n`,
+        state.ttfBytes,
+        "\nendstream",
+      ]);
+    }
+    objects.set(toUnicodeId, [
+      `<< /Length ${cmap.length} >>\nstream\n`,
+      cmap,
+      "\nendstream",
     ]);
   }
 

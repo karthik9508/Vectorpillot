@@ -2,6 +2,7 @@
  * Browser-side download helpers for SVG, PNG, PDF and `.vectorpilot` documents.
  */
 
+import { buildExportFontCss } from "@/lib/editor/fonts";
 import { buildSvgDocument } from "@/lib/editor/svg";
 import type { Artboard, Page, Shape } from "@/lib/editor/types";
 import { DOCUMENT_VERSION } from "./model";
@@ -34,13 +35,15 @@ export function downloadBlob(filename: string, blob: Blob): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function exportSvgFile(
+export async function exportSvgFile(
   name: string,
   shapes: Shape[],
   artboard: Artboard,
-): string {
+): Promise<string> {
   const filename = `${slugify(name)}.svg`;
-  const svg = buildSvgDocument(shapes, artboard);
+  const svg = buildSvgDocument(shapes, artboard, {
+    fontCss: await buildExportFontCss(shapes),
+  });
   downloadBlob(filename, new Blob([svg], { type: "image/svg+xml" }));
   return filename;
 }
@@ -92,7 +95,9 @@ export async function exportPngFile(
   artboard: Artboard,
 ): Promise<string> {
   const filename = `${slugify(name)}.png`;
-  const svg = buildSvgDocument(shapes, artboard);
+  const svg = buildSvgDocument(shapes, artboard, {
+    fontCss: await buildExportFontCss(shapes),
+  });
   const maxDimension = Math.max(artboard.width, artboard.height);
   const scale = Math.min(2, 4096 / maxDimension);
   const blob = await svgToPngBlob(svg, artboard, Math.max(scale, 0.25));

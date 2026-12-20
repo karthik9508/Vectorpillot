@@ -11,11 +11,56 @@
 
 import type { Bounds, TextShape } from "./types";
 
+export type FontCategory = "sans" | "serif" | "mono" | "display" | "script";
+
+export type BuiltInFontFile = {
+  weight: number;
+  style: "normal" | "italic";
+  url: string;
+  format: "woff";
+};
+
 export type TextFontOption = {
-  id: "sans" | "serif" | "mono";
+  id: string;
   label: string;
   stack: string;
+  category: FontCategory;
+  /** CSS family name used by the bundled @font-face rules, if any. */
+  family: string | null;
+  files: BuiltInFontFile[];
 };
+
+function fontFiles(
+  slug: string,
+  variants: Array<[weight: number, style: "normal" | "italic"]>,
+): BuiltInFontFile[] {
+  return variants.map(([weight, style]) => ({
+    weight,
+    style,
+    url: `/fonts/${slug}-latin-${weight}-${style}.woff`,
+    format: "woff",
+  }));
+}
+
+const STANDARD_VARIANTS: Array<[number, "normal" | "italic"]> = [
+  [400, "normal"],
+  [500, "normal"],
+  [600, "normal"],
+  [700, "normal"],
+  [400, "italic"],
+  [700, "italic"],
+];
+
+const REGULAR_BOLD_VARIANTS: Array<[number, "normal" | "italic"]> = [
+  [400, "normal"],
+  [700, "normal"],
+  [400, "italic"],
+  [700, "italic"],
+];
+
+const NORMAL_VARIANTS: Array<[number, "normal" | "italic"]> = [
+  [400, "normal"],
+];
 
 /** Font stacks offered in the inspector. */
 export const TEXT_FONT_OPTIONS: TextFontOption[] = [
@@ -24,20 +69,195 @@ export const TEXT_FONT_OPTIONS: TextFontOption[] = [
     label: "Sans",
     stack:
       "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
+    category: "sans",
+    family: "Inter",
+    files: fontFiles("inter", STANDARD_VARIANTS),
   },
   {
     id: "serif",
     label: "Serif",
     stack: "Georgia, 'Times New Roman', Times, serif",
+    category: "serif",
+    family: null,
+    files: [],
   },
   {
     id: "mono",
     label: "Mono",
     stack: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+    category: "mono",
+    family: null,
+    files: [],
+  },
+  {
+    id: "roboto",
+    label: "Roboto",
+    stack: "Roboto, Inter, ui-sans-serif, sans-serif",
+    category: "sans",
+    family: "Roboto",
+    files: fontFiles("roboto", STANDARD_VARIANTS),
+  },
+  {
+    id: "open-sans",
+    label: "Open Sans",
+    stack: "'Open Sans', Inter, ui-sans-serif, sans-serif",
+    category: "sans",
+    family: "Open Sans",
+    files: fontFiles("open-sans", STANDARD_VARIANTS),
+  },
+  {
+    id: "montserrat",
+    label: "Montserrat",
+    stack: "Montserrat, Inter, ui-sans-serif, sans-serif",
+    category: "sans",
+    family: "Montserrat",
+    files: fontFiles("montserrat", STANDARD_VARIANTS),
+  },
+  {
+    id: "poppins",
+    label: "Poppins",
+    stack: "Poppins, Inter, ui-sans-serif, sans-serif",
+    category: "sans",
+    family: "Poppins",
+    files: fontFiles("poppins", STANDARD_VARIANTS),
+  },
+  {
+    id: "lato",
+    label: "Lato",
+    stack: "Lato, Inter, ui-sans-serif, sans-serif",
+    category: "sans",
+    family: "Lato",
+    files: fontFiles("lato", REGULAR_BOLD_VARIANTS),
+  },
+  {
+    id: "oswald",
+    label: "Oswald",
+    stack: "Oswald, 'Arial Narrow', ui-sans-serif, sans-serif",
+    category: "display",
+    family: "Oswald",
+    files: fontFiles("oswald", STANDARD_VARIANTS.slice(0, 4)),
+  },
+  {
+    id: "bebas-neue",
+    label: "Bebas Neue",
+    stack: "'Bebas Neue', Oswald, 'Arial Narrow', sans-serif",
+    category: "display",
+    family: "Bebas Neue",
+    files: fontFiles("bebas-neue", NORMAL_VARIANTS),
+  },
+  {
+    id: "playfair-display",
+    label: "Playfair Display",
+    stack: "'Playfair Display', Georgia, serif",
+    category: "serif",
+    family: "Playfair Display",
+    files: fontFiles("playfair-display", STANDARD_VARIANTS),
+  },
+  {
+    id: "merriweather",
+    label: "Merriweather",
+    stack: "Merriweather, Georgia, serif",
+    category: "serif",
+    family: "Merriweather",
+    files: fontFiles("merriweather", STANDARD_VARIANTS),
+  },
+  {
+    id: "lora",
+    label: "Lora",
+    stack: "Lora, Georgia, serif",
+    category: "serif",
+    family: "Lora",
+    files: fontFiles("lora", STANDARD_VARIANTS),
+  },
+  {
+    id: "libre-baskerville",
+    label: "Libre Baskerville",
+    stack: "'Libre Baskerville', Georgia, serif",
+    category: "serif",
+    family: "Libre Baskerville",
+    files: fontFiles("libre-baskerville", STANDARD_VARIANTS),
+  },
+  {
+    id: "jetbrains-mono",
+    label: "JetBrains Mono",
+    stack: "'JetBrains Mono', ui-monospace, Consolas, monospace",
+    category: "mono",
+    family: "JetBrains Mono",
+    files: fontFiles("jetbrains-mono", STANDARD_VARIANTS),
+  },
+  {
+    id: "space-mono",
+    label: "Space Mono",
+    stack: "'Space Mono', ui-monospace, Consolas, monospace",
+    category: "mono",
+    family: "Space Mono",
+    files: fontFiles("space-mono", REGULAR_BOLD_VARIANTS),
+  },
+  {
+    id: "dancing-script",
+    label: "Dancing Script",
+    stack: "'Dancing Script', 'Segoe Script', cursive",
+    category: "script",
+    family: "Dancing Script",
+    files: fontFiles("dancing-script", STANDARD_VARIANTS.slice(0, 4)),
+  },
+  {
+    id: "pacifico",
+    label: "Pacifico",
+    stack: "Pacifico, 'Segoe Script', cursive",
+    category: "script",
+    family: "Pacifico",
+    files: fontFiles("pacifico", NORMAL_VARIANTS),
+  },
+  {
+    id: "lobster",
+    label: "Lobster",
+    stack: "Lobster, 'Segoe Script', cursive",
+    category: "script",
+    family: "Lobster",
+    files: fontFiles("lobster", NORMAL_VARIANTS),
   },
 ];
 
 export const DEFAULT_TEXT_FONT = TEXT_FONT_OPTIONS[0].stack;
+
+export const FONT_CATEGORY_LABELS: Record<FontCategory, string> = {
+  sans: "Sans-serif",
+  serif: "Serif",
+  mono: "Monospace",
+  display: "Display",
+  script: "Script",
+};
+
+/** Finds the bundled font entry that matches a stored layer stack. */
+export function findTextFontOption(
+  stack: string,
+): TextFontOption | undefined {
+  return TEXT_FONT_OPTIONS.find((option) => option.stack === stack);
+}
+
+/** Picks the closest bundled weight/style file for a text layer. */
+export function pickFontFile(
+  option: TextFontOption,
+  weight: number,
+  style: "normal" | "italic",
+): BuiltInFontFile | null {
+  if (option.files.length === 0) return null;
+
+  const matchingStyle = option.files.filter((file) => file.style === style);
+  const candidates =
+    matchingStyle.length > 0 ? matchingStyle : option.files.filter((file) => file.style === "normal");
+  if (candidates.length === 0) return null;
+
+  return candidates.reduce((best, file) => {
+    const bestDistance = Math.abs(best.weight - weight);
+    const fileDistance = Math.abs(file.weight - weight);
+    if (fileDistance !== bestDistance) {
+      return fileDistance < bestDistance ? file : best;
+    }
+    return file.weight <= weight && best.weight > weight ? file : best;
+  });
+}
 
 export type TextLayout = {
   lines: string[];
@@ -53,6 +273,11 @@ const MEASURE_CACHE_LIMIT = 4000;
 
 let measureContext: CanvasRenderingContext2D | null | undefined;
 const widthCache = new Map<string, number>();
+
+/** Drops cached glyph widths after a font finishes loading or is installed. */
+export function clearTextMeasureCache(): void {
+  widthCache.clear();
+}
 
 function getMeasureContext(): CanvasRenderingContext2D | null {
   if (measureContext !== undefined) return measureContext;

@@ -6,6 +6,7 @@ import {
   hasUnsavedChanges,
   saveCurrentDocument,
 } from "@/lib/documents/actions";
+import { initCustomFonts, useFontStore } from "@/lib/editor/fonts";
 import { useEditorStore } from "@/lib/editor/store";
 import { useContextMenuStore } from "@/lib/ui/context-menu";
 import { useUiStore } from "@/lib/ui/store";
@@ -14,6 +15,7 @@ import { BulkCodesDialog } from "./bulk-codes-dialog";
 import { Canvas } from "./canvas";
 import { ContextMenu } from "./context-menu";
 import { DocumentsDialog } from "./documents-dialog";
+import { FontsDialog } from "./fonts-dialog";
 import { Inspector } from "./inspector";
 import { PageSetupDialog } from "./page-setup-dialog";
 import { StatusBar } from "./status-bar";
@@ -24,6 +26,7 @@ import { Toolbar } from "./toolbar";
 export function EditorShell({ user }: { user: AuthUser }) {
   useEditorShortcuts();
   useUnsavedWarning();
+  useCustomFonts();
 
   /**
    * The studio owns right-click: canvas, shapes and layers open the custom
@@ -60,10 +63,20 @@ export function EditorShell({ user }: { user: AuthUser }) {
       <PageSetupDialog />
       <BulkCodesDialog />
       <AiAgentDialog />
+      <FontsDialog />
       <ContextMenu />
       <Toaster />
     </div>
   );
+}
+
+/** Loads browser-installed fonts and re-renders text when faces finish loading. */
+function useCustomFonts() {
+  useFontStore((state) => state.revision);
+
+  useEffect(() => {
+    void initCustomFonts();
+  }, []);
 }
 
 /** Warns before closing the tab when the design has unsaved edits. */

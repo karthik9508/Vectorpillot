@@ -29,6 +29,7 @@ import {
   Italic,
   LayoutGrid,
   PenTool,
+  Plus,
   QrCode,
   Slash,
   Sparkles,
@@ -67,7 +68,16 @@ import {
 import {
   useEditorStore,
 } from "@/lib/editor/store";
-import { TEXT_FONT_OPTIONS, layoutText } from "@/lib/editor/text";
+import {
+  fontLabelForStack,
+  useFontStore,
+} from "@/lib/editor/fonts";
+import {
+  FONT_CATEGORY_LABELS,
+  TEXT_FONT_OPTIONS,
+  layoutText,
+  type FontCategory,
+} from "@/lib/editor/text";
 import type {
   BarcodeFormat,
   BarcodeShape,
@@ -759,6 +769,19 @@ const FONT_WEIGHTS = [
   { value: 700, label: "Bold" },
 ];
 
+// Group the bundled fonts once for the inspector's optgroups.
+const FONT_OPTION_GROUPS = (
+  ["sans", "serif", "mono", "display", "script"] as FontCategory[]
+)
+  .map((category) => ({
+    category,
+    label: FONT_CATEGORY_LABELS[category],
+    options: TEXT_FONT_OPTIONS.filter(
+      (option) => option.category === category,
+    ),
+  }))
+  .filter((group) => group.options.length > 0);
+
 function TextProperties({
   shape,
   commit,
@@ -770,11 +793,11 @@ function TextProperties({
   live: (patch: ShapePatch) => void;
   checkpoint: () => void;
 }) {
-  const fontValue = TEXT_FONT_OPTIONS.some(
-    (option) => option.stack === shape.fontFamily,
-  )
-    ? shape.fontFamily
-    : TEXT_FONT_OPTIONS[0].stack;
+  const installedFonts = useFontStore((state) => state.fonts);
+  const openFonts = useUiStore((state) => state.openFonts);
+  const fontKnown =
+    TEXT_FONT_OPTIONS.some((option) => option.stack === shape.fontFamily) ||
+    installedFonts.some((font) => font.stack === shape.fontFamily);
   const layout = layoutText(shape);
   const setMode = (mode: TextMode) => {
     if (mode === shape.mode) return;
@@ -840,21 +863,51 @@ function TextProperties({
         </p>
       </div>
 
-      <label className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
-        <span>Font</span>
-        <select
-          value={fontValue}
-          onChange={(event) => commit({ fontFamily: event.target.value })}
-          aria-label="Font family"
-          className="w-36 rounded-lg border border-white/5 bg-[#171a21] px-2 py-1.5 text-xs text-zinc-100 outline-none transition-colors focus:border-[#ff6b57]/60"
-        >
-          {TEXT_FONT_OPTIONS.map((option) => (
-            <option key={option.id} value={option.stack}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="space-y-1.5">
+        <span className="block text-[11px] text-zinc-400">Font</span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <select
+            value={shape.fontFamily}
+            onChange={(event) => commit({ fontFamily: event.target.value })}
+            aria-label="Font family"
+            className="h-7 min-w-0 flex-1 rounded-lg border border-white/5 bg-[#171a21] px-2 text-xs text-zinc-100 outline-none transition-colors focus:border-[#ff6b57]/60"
+          >
+            {!fontKnown && (
+              <option value={shape.fontFamily} disabled>
+                {fontLabelForStack(shape.fontFamily)} (not installed)
+              </option>
+            )}
+            {FONT_OPTION_GROUPS.map((group) => (
+              <optgroup key={group.category} label={group.label}>
+                {group.options.map((option) => (
+                  <option key={option.id} value={option.stack}>
+                    {option.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+            {installedFonts.length > 0 && (
+              <optgroup label="Installed fonts">
+                {installedFonts.map((font) => (
+                  <option key={font.id} value={font.stack}>
+                    {font.label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+          <button
+            type="button"
+            onClick={openFonts}
+            title="Install or manage fonts"
+            aria-label="Install or manage fonts"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/5 px-2 text-[10px] font-medium text-zinc-400 transition-colors hover:border-[#ff6b57]/40 hover:bg-[#ff6b57]/10 hover:text-[#ff9a8c]"
+          >
+            <Plus className="size-3" strokeWidth={1.75} />
+            Fonts
+          </button>
+        </div>
+      </div>
 
       <div className="grid grid-cols-2 gap-2">
         <NumberField
@@ -1709,6 +1762,7 @@ function DocumentPanel() {
   const revision = useEditorStore((state) => state.revision);
   const savedRevision = useEditorStore((state) => state.savedRevision);
   const openPageSetup = useUiStore((state) => state.openPageSetup);
+  const openFonts = useUiStore((state) => state.openFonts);
   const openBulkCodes = useUiStore((state) => state.openBulkCodes);
   const openAiAgent = useUiStore((state) => state.openAiAgent);
 
@@ -1745,6 +1799,14 @@ function DocumentPanel() {
           >
             <Frame className="size-3" strokeWidth={1.75} />
             Page setup
+          </button>
+          <button
+            type="button"
+            onClick={openFonts}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[10px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white"
+          >
+            <Type className="size-3" strokeWidth={1.75} />
+            Fonts
           </button>
           <button
             type="button"

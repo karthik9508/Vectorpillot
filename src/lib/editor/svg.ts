@@ -229,10 +229,17 @@ function qrToSvg(shape: QrCodeShape, opacity: string): string {
 
 /**
  * Renders the visible layers over the artboard background.
- * Hidden layers are intentionally left out of exports.
+ * Hidden layers are intentionally left out of exports. Passing `fontCss` embeds
+ * @font-face rules (with font data URLs) so exported SVG/PNG files render the
+ * same typefaces as the editor.
  */
-export function buildSvgDocument(shapes: Shape[], artboard: Artboard): string {
+export function buildSvgDocument(
+  shapes: Shape[],
+  artboard: Artboard,
+  options: { fontCss?: string } = {},
+): string {
   const visible = shapes.filter((shape) => shape.visible);
+  const fontCss = options.fontCss?.trim();
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -241,6 +248,18 @@ export function buildSvgDocument(shapes: Shape[], artboard: Artboard): string {
     )}" height="${format(artboard.height)}" viewBox="0 0 ${format(
       artboard.width,
     )} ${format(artboard.height)}">`,
+    ...(fontCss
+      ? [
+          "  <defs>",
+          "    <style type=\"text/css\"><![CDATA[",
+          fontCss
+            .split("\n")
+            .map((line) => `      ${line}`)
+            .join("\n"),
+          "    ]]></style>",
+          "  </defs>",
+        ]
+      : []),
     `  <rect width="${format(artboard.width)}" height="${format(
       artboard.height,
     )}" fill="${escapeXml(artboard.background)}" />`,

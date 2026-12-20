@@ -5,6 +5,7 @@ type UiState = {
   pageSetupOpen: boolean;
   bulkCodesOpen: boolean;
   aiAgentOpen: boolean;
+  fontsOpen: boolean;
   openDocuments: () => void;
   closeDocuments: () => void;
   openPageSetup: () => void;
@@ -13,6 +14,8 @@ type UiState = {
   closeBulkCodes: () => void;
   openAiAgent: () => void;
   closeAiAgent: () => void;
+  openFonts: () => void;
+  closeFonts: () => void;
 };
 
 export const useUiStore = create<UiState>()((set) => ({
@@ -20,6 +23,7 @@ export const useUiStore = create<UiState>()((set) => ({
   pageSetupOpen: false,
   bulkCodesOpen: false,
   aiAgentOpen: false,
+  fontsOpen: false,
   openDocuments: () => set({ documentsOpen: true }),
   closeDocuments: () => set({ documentsOpen: false }),
   openPageSetup: () => set({ pageSetupOpen: true }),
@@ -28,4 +32,6 @@ export const useUiStore = create<UiState>()((set) => ({
   closeBulkCodes: () => set({ bulkCodesOpen: false }),
   openAiAgent: () => set({ aiAgentOpen: true }),
   closeAiAgent: () => set({ aiAgentOpen: false }),
+  openFonts: () => set({ fontsOpen: true }),
+  closeFonts: () => set({ fontsOpen: false }),
 }));

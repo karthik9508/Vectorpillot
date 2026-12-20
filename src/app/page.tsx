@@ -638,7 +638,7 @@ export default function LandingPage() {
               { icon: QrCode, label: "QR codes" },
               { icon: Barcode, label: "1D barcodes" },
               { icon: LayoutGrid, label: "Bulk code sheets" },
-              { icon: Type, label: "Editable text" },
+              { icon: Type, label: "Editable text & fonts" },
               { icon: ImageIcon, label: "Image layers" },
               { icon: LayoutGrid, label: "Multi-page documents" },
               { icon: FileText, label: "PDF import & export" },

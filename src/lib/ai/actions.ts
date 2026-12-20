@@ -146,24 +146,27 @@ export function isDarkColor(hex: string): boolean {
 }
 
 export function normalizeFontFamily(value: string): string | null {
-  const lower = value.trim().toLowerCase();
+  const lower = value.trim().toLowerCase().replace(/\s+/g, " ");
   if (!lower) return null;
-  if (lower === "sans" || lower === "sans-serif" || lower === "inter") {
-    return TEXT_FONT_OPTIONS[0].stack;
-  }
-  if (lower === "serif" || lower === "georgia" || lower === "times") {
-    return TEXT_FONT_OPTIONS[1].stack;
-  }
-  if (
-    lower === "mono" ||
-    lower === "monospace" ||
-    lower === "code" ||
-    lower === "courier"
-  ) {
-    return TEXT_FONT_OPTIONS[2].stack;
-  }
-  return TEXT_FONT_OPTIONS.find((option) => option.stack === value.trim())
-    ?.stack ?? null;
+  const aliases: Record<string, string> = {
+    "sans-serif": "sans",
+    "georgia": "serif",
+    "times": "serif",
+    "times new roman": "serif",
+    "monospace": "mono",
+    "code": "mono",
+    "courier": "mono",
+    "courier new": "mono",
+  };
+  const key = aliases[lower] ?? lower;
+  const match = TEXT_FONT_OPTIONS.find(
+    (option) =>
+      option.id === key ||
+      option.label.toLowerCase() === key ||
+      (option.family !== null && option.family.toLowerCase() === key) ||
+      option.stack === value.trim(),
+  );
+  return match ? match.stack : null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
