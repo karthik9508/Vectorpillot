@@ -187,18 +187,27 @@ Postgres with row-level security.
   stay real editable layers. Each plan generates at most one image to keep image
   use sparing, and if the image provider is not configured the image task is
   skipped with a note while the rest of the design still applies
-- **Generate design** plans the prompt and applies it to the workspace
-  immediately as normal editable layers with a single undo checkpoint (`Ctrl/⌘
-  Z` undoes the whole design). Turn off **Apply to workspace automatically** to
-  review the task list first and use **Apply plan**; each task reports whether
-  it applied or why it was skipped or failed
-- **Edit any task** with its pencil button before applying: change page size
+- **Confirm needs before generating**: submitting a prompt opens an editable
+  needs summary instead of calling the AI immediately. Composite design prompts
+  show the detected design type, page size, style, background and accent
+  colours, headline, subtitle and button label; plain layer-edit prompts show
+  the instruction text for confirmation. Nothing is sent to the model until
+  you press **Approve & generate**, and approved needs are forwarded to the
+  planner as authoritative requirements
+- **Generate, apply and close**: after approval the design is generated and
+  applied to the workspace as normal editable layers with a single undo
+  checkpoint (`Ctrl/⌘ Z` undoes the whole design), then the AI dialog closes.
+  Turn off **Apply and close after generating** to review the task list first
+  and use **Apply plan**; applying a reviewed plan also closes the dialog. Each
+  task reports whether it applied, failed or was skipped
+- **Edit any task** in the review flow with its pencil button: change page size
   and background, shape geometry/radius/colour/opacity, text content and
   typography, QR/barcode data and colours, image position/size/opacity,
   move/duplicate offsets, alignment or distribution options. Edited values are
-  re-validated through the same sanitizer. If a plan was already auto-applied,
-  opening the editor reverts that applied batch so you can change a task and
-  apply it again
+  re-validated through the same sanitizer. If a plan was already auto-applied
+  and the dialog stayed open because some tasks failed, opening the editor
+  reverts that applied batch only while it is still the latest workspace
+  change
 - A deterministic offline planner is always available with no API key. It
   understands composite layouts plus commands such as `Add a red rectangle
   320x180 at 100, 120`, `Make the selected layers bold and white`, `Distribute
@@ -215,9 +224,10 @@ Postgres with row-level security.
   provider rejects JSON mode or `temperature`, the request is retried once with
   a minimal payload; if the model is still unavailable or fails, the built-in
   planner answers instead with a visible warning explaining why
-- Prompt with `Ctrl/⌘ Enter`; examples and recent prompts (stored locally under
-  `vectorpilot:ai-history`) are shown in the dialog, along with the active planner
-  and an `Images · <model>` pill when AI image generation is configured
+- Press `Ctrl/⌘ Enter` or **Review design needs** to move to the confirmation
+  step; examples and recent prompts (stored locally under
+  `vectorpilot:ai-history`) are shown in the dialog, along with the active
+  planner and an `Images · <model>` pill when AI image generation is configured
 
 ### Landing page & accounts (Stage 8)
 

@@ -25,16 +25,7 @@ import {
   type AgentDraft,
 } from "./planner-shared";
 import type { AgentAction, AgentContext, AgentPlan } from "./types";
-
-export type DesignKind =
-  | "poster"
-  | "flyer"
-  | "social"
-  | "story"
-  | "banner"
-  | "invitation"
-  | "card"
-  | "business";
+import type { DesignBrief, DesignKind, DesignStyle } from "./brief";
 
 type DesignSpec = {
   kind: DesignKind;
@@ -469,6 +460,114 @@ function resolveSize(
     size = { width: size.height, height: size.width };
   }
   return size;
+}
+
+type DesignPalette = {
+  background: string;
+  accent: string;
+  secondary: string;
+};
+
+function resolveDesignPalette(
+  prompt: string,
+  kind: DesignKind,
+): DesignPalette {
+  const stylePrompt = stripColorNoise(prompt);
+  const bgMatch =
+    extractBackgroundColor(stylePrompt) ??
+    colorAfterStylePreposition(stylePrompt);
+  const allColors = listColors(stylePrompt);
+  const darkHint = /\b(?:dark|midnight|moody|night)\b/i.test(stylePrompt);
+  const lightHint = /\b(?:light|minimal|clean|soft|pastel|bright)\b/i.test(
+    stylePrompt,
+  );
+  const lightDefault =
+    kind === "invitation" ||
+    kind === "card" ||
+    kind === "business" ||
+    kind === "flyer";
+  const defaultBackground = lightDefault
+    ? kind === "invitation" || kind === "card"
+      ? "#fffbeb"
+      : kind === "business"
+        ? "#ffffff"
+        : "#f8fafc"
+    : "#0f172a";
+  const accentCandidates = allColors.filter(
+    (color) => color.index !== bgMatch?.index && color.color !== bgMatch?.color,
+  );
+  const background =
+    bgMatch?.color ??
+    (darkHint
+      ? "#0f172a"
+      : lightHint
+        ? lightDefault && kind !== "flyer"
+          ? "#fffbeb"
+          : "#f8fafc"
+        : defaultBackground);
+  const accent = accentCandidates[0]?.color ?? "#ff6b57";
+  const dark = isDarkColor(background);
+  const secondary =
+    accentCandidates[1]?.color ??
+    mixHex(accent, dark ? "#ffffff" : "#000000", 0.28);
+  return { background, accent, secondary };
+}
+
+function inferDesignStyle(prompt: string): DesignStyle {
+  if (/\b(?:luxury|premium|high[- ]end|glamou?r|gold)\b/i.test(prompt)) {
+    return "luxury";
+  }
+  if (/\b(?:elegant|refined|classy|serif|wedding|romantic)\b/i.test(prompt)) {
+    return "elegant";
+  }
+  if (/\b(?:playful|fun|cute|friendly|kids?|party|festival)\b/i.test(prompt)) {
+    return "playful";
+  }
+  if (/\b(?:corporate|professional|business|formal|enterprise)\b/i.test(prompt)) {
+    return "corporate";
+  }
+  if (/\b(?:bold|vibrant|dramatic|striking|impactful|loud)\b/i.test(prompt)) {
+    return "bold";
+  }
+  if (
+    /\b(?:minimal(?:ist(?:ic)?)?|clean|simple|quiet|sparse|understated)\b/i.test(
+      prompt,
+    )
+  ) {
+    return "minimal";
+  }
+  return "modern";
+}
+
+/**
+ * Infers editable design needs from a composite design prompt. Returns null
+ * for layer-edit commands so those only need a simple confirmation.
+ */
+export function inferDesignBrief(prompt: string): DesignBrief | null {
+  const kind = isCompositeDesignPrompt(prompt);
+  if (!kind) return null;
+
+  const { width, height } = resolveSize(prompt, kind);
+  const palette = resolveDesignPalette(prompt, kind);
+  const rawTitle = extractTitle(prompt, kind);
+  const quotedTitle = extractQuoted(prompt).some(
+    (value) => value === rawTitle.title && !/^https?:\/\//i.test(value),
+  );
+  const title = formatTitle(rawTitle.title, quotedTitle, kind);
+  const subtitle = extractSubtitle(prompt, kind, rawTitle.title);
+  const cta = extractCta(prompt) ?? DEFAULT_CTAS[kind];
+
+  return {
+    kind,
+    width,
+    height,
+    style: inferDesignStyle(prompt),
+    background: palette.background,
+    accent: palette.accent,
+    title,
+    subtitle,
+    cta,
+  };
 }
 
 function push(
@@ -1294,54 +1393,41 @@ function landscapeCardLayout(spec: DesignSpec, business: boolean): AgentDraft[] 
 export function buildDesignPlan(
   prompt: string,
   context: AgentContext,
+  approvedBrief?: DesignBrief | null,
 ): AgentPlan | null {
   void context;
-  const kind = isCompositeDesignPrompt(prompt);
+  const kind = approvedBrief?.kind ?? isCompositeDesignPrompt(prompt);
   if (!kind) return null;
 
-  const { width, height } = resolveSize(prompt, kind);
-  const stylePrompt = stripColorNoise(prompt);
-  const bgMatch =
-    extractBackgroundColor(stylePrompt) ??
-    colorAfterStylePreposition(stylePrompt);
-  const allColors = listColors(stylePrompt);
-  const darkHint = /\b(?:dark|midnight|moody|night)\b/i.test(stylePrompt);
-  const lightHint = /\b(?:light|minimal|clean|soft|pastel|bright)\b/i.test(
-    stylePrompt,
-  );
-  const lightDefault =
-    kind === "invitation" || kind === "card" || kind === "business" || kind === "flyer";
-  const defaultBackground = lightDefault
-    ? kind === "invitation" || kind === "card"
-      ? "#fffbeb"
-      : kind === "business"
-        ? "#ffffff"
-        : "#f8fafc"
-    : "#0f172a";
-  const accentCandidates = allColors.filter(
-    (color) => color.index !== bgMatch?.index && color.color !== bgMatch?.color,
-  );
-  const background =
-    bgMatch?.color ??
-    (darkHint
-      ? "#0f172a"
-      : lightHint
-        ? lightDefault && kind !== "flyer"
-          ? "#fffbeb"
-          : "#f8fafc"
-        : defaultBackground);
-  const accent = accentCandidates[0]?.color ?? "#ff6b57";
+  const { width, height } = approvedBrief
+    ? { width: approvedBrief.width, height: approvedBrief.height }
+    : resolveSize(prompt, kind);
+  const palette = approvedBrief
+    ? {
+        background: approvedBrief.background,
+        accent: approvedBrief.accent,
+        secondary: mixHex(
+          approvedBrief.accent,
+          isDarkColor(approvedBrief.background) ? "#ffffff" : "#000000",
+          0.28,
+        ),
+      }
+    : resolveDesignPalette(prompt, kind);
+  const { background, accent, secondary } = palette;
   const dark = isDarkColor(background);
-  const secondary =
-    accentCandidates[1]?.color ?? mixHex(accent, dark ? "#ffffff" : "#000000", 0.28);
 
   const rawTitle = extractTitle(prompt, kind);
   const quotedTitle = extractQuoted(prompt).some(
     (value) => value === rawTitle.title && !/^https?:\/\//i.test(value),
   );
-  const title = formatTitle(rawTitle.title, quotedTitle, kind);
-  const subtitle = extractSubtitle(prompt, kind, rawTitle.title);
-  const cta = extractCta(prompt) ?? DEFAULT_CTAS[kind];
+  const title =
+    approvedBrief?.title ?? formatTitle(rawTitle.title, quotedTitle, kind);
+  const subtitle = approvedBrief
+    ? approvedBrief.subtitle
+    : extractSubtitle(prompt, kind, rawTitle.title);
+  const cta = approvedBrief
+    ? approvedBrief.cta
+    : extractCta(prompt) ?? DEFAULT_CTAS[kind];
   const wantsQr =
     /\bqr(?:\s*codes?)?s?\b/i.test(prompt) || /\bscan\s+(?:to|me|this|for)\b/i.test(prompt);
   const wantsBarcode = /\bbarcodes?\b/i.test(prompt);
@@ -1384,6 +1470,13 @@ export function buildDesignPlan(
   } else {
     drafts = posterLayout(spec);
   }
+
+  // An approved brief can intentionally clear the subtitle, so drop the empty
+  // text layer instead of adding a blank row to the design.
+  drafts = drafts.filter(
+    (draft) =>
+      !(draft.action.type === "create-text" && !draft.action.text.trim()),
+  );
 
   if (drafts.length > 0) {
     push(drafts, "Group design layers", "Keep the generated layout together", {

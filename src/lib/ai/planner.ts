@@ -30,6 +30,7 @@ import {
   type ColorMatch,
 } from "./planner-shared";
 import { buildDesignPlan } from "./planner-design";
+import type { DesignBrief } from "./brief";
 import type {
   AgentAction,
   AgentContext,
@@ -1587,7 +1588,11 @@ function finalizePlan(
 }
 
 /** Builds a safe local plan from a prompt and the current document summary. */
-export function createLocalPlan(prompt: string, context: AgentContext): AgentPlan {
+export function createLocalPlan(
+  prompt: string,
+  context: AgentContext,
+  approvedBrief?: DesignBrief | null,
+): AgentPlan {
   const trimmed = prompt.trim().slice(0, MAX_PROMPT_LENGTH);
   if (!trimmed) {
     return {
@@ -1597,7 +1602,7 @@ export function createLocalPlan(prompt: string, context: AgentContext): AgentPla
     };
   }
 
-  const designPlan = buildDesignPlan(trimmed, context);
+  const designPlan = buildDesignPlan(trimmed, context, approvedBrief);
   if (designPlan) return designPlan;
 
   const state: PlanState = {

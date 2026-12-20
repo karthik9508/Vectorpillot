@@ -16,10 +16,12 @@ import { openAiPrompt } from "./provider-prompt";
 import {
   sanitizeAgentPlan,
 } from "./actions";
+import { sanitizeDesignBrief } from "./brief";
 import { sanitizeAgentContext } from "./context";
 import { attachPlanImages } from "./image";
 import { createLocalPlan } from "./planner";
 import { MAX_PROMPT_LENGTH } from "./types";
+import type { DesignBrief } from "./brief";
 import type {
   AgentContext,
   AgentPlan,
@@ -36,6 +38,8 @@ type ProviderConfig = {
 type PlanRequest = {
   prompt: string;
   context: AgentContext;
+  /** User-approved design needs; absent for edits that need no brief. */
+  brief?: DesignBrief;
 };
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
@@ -94,11 +98,23 @@ export function parsePlanRequest(
       error: `Keep the prompt under ${MAX_PROMPT_LENGTH} characters.`,
     };
   }
+  let brief: DesignBrief | undefined;
+  if (record.brief !== undefined && record.brief !== null) {
+    const sanitized = sanitizeDesignBrief(record.brief);
+    if (!sanitized) {
+      return {
+        ok: false,
+        error: "The approved design needs are invalid. Review them and try again.",
+      };
+    }
+    brief = sanitized;
+  }
   return {
     ok: true,
     value: {
       prompt,
       context: sanitizeAgentContext(record.context),
+      ...(brief ? { brief } : {}),
     },
   };
 }
@@ -167,6 +183,7 @@ async function requestModelPlan(
       role: "user",
       content: JSON.stringify({
         prompt: request.prompt,
+        approvedNeeds: request.brief ?? null,
         document: request.context,
       }),
     },
@@ -272,7 +289,11 @@ export async function planAgentRequest(
       };
     }
 
-    const localPlan = createLocalPlan(request.prompt, request.context);
+    const localPlan = createLocalPlan(
+      request.prompt,
+      request.context,
+      request.brief,
+    );
     return {
       plan: await attachPlanImages({
         ...localPlan,
@@ -289,7 +310,7 @@ export async function planAgentRequest(
 
   return {
     plan: await attachPlanImages(
-      createLocalPlan(request.prompt, request.context),
+      createLocalPlan(request.prompt, request.context, request.brief),
     ),
     provider: { mode: "local", model: null },
   };

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
   Check,
   History,
   Loader2,
@@ -15,6 +16,8 @@ import {
 import { actionKind, applyAgentPlan } from "@/lib/ai/executor";
 import { buildAgentContext } from "@/lib/ai/context";
 import { createLocalPlan } from "@/lib/ai/planner";
+import { inferDesignBrief } from "@/lib/ai/planner-design";
+import type { DesignBrief } from "@/lib/ai/brief";
 import {
   MAX_PROMPT_LENGTH,
   type AgentAction,
@@ -29,6 +32,11 @@ import {
 import { useEditorStore } from "@/lib/editor/store";
 import { useToastStore } from "@/lib/ui/toast";
 import { useUiStore } from "@/lib/ui/store";
+import {
+  AiNeedsForm,
+  AI_NEEDS_FORM_ID,
+  type AiNeedsApproval,
+} from "./ai-needs-form";
 import {
   AiTaskEditor,
   describeTaskAction,
@@ -124,6 +132,11 @@ function DialogBody() {
   const selectedIds = useEditorStore((state) => state.selectedIds);
 
   const [prompt, setPrompt] = useState("");
+  const [needs, setNeeds] = useState<{
+    id: number;
+    prompt: string;
+    brief: DesignBrief | null;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [plan, setPlan] = useState<AgentPlan | null>(null);
   const [provider, setProvider] = useState<AgentProviderInfo>({
@@ -146,6 +159,7 @@ function DialogBody() {
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const requestIdRef = useRef(0);
+  const needsIdRef = useRef(0);
   const appliedRevertRef = useRef<{
     past: unknown;
     revision: number;
@@ -213,6 +227,23 @@ function DialogBody() {
     if (plan || outcome) resetPlan();
   };
 
+  const reviewNeeds = () => {
+    const value = prompt.trim();
+    if (!value || loading) return;
+    if (value.length > MAX_PROMPT_LENGTH) {
+      setError(`Keep the prompt under ${MAX_PROMPT_LENGTH} characters.`);
+      return;
+    }
+    const brief = inferDesignBrief(value);
+    needsIdRef.current += 1;
+    resetPlan();
+    setNeeds({
+      id: needsIdRef.current,
+      prompt: value,
+      brief,
+    });
+  };
+
   const rememberPrompt = (value: string) => {
     const trimmed = value.trim().slice(0, MAX_PROMPT_LENGTH);
     if (!trimmed) return;
@@ -224,8 +255,8 @@ function DialogBody() {
     writeHistory(next);
   };
 
-  const applyPlanTasks = (target: AgentPlan) => {
-    if (target.tasks.length === 0) return;
+  const applyPlanTasks = (target: AgentPlan): AgentApplyOutcome | null => {
+    if (target.tasks.length === 0) return null;
     const before = useEditorStore.getState();
     const pastBefore = before.past;
     const result = applyAgentPlan(target);
@@ -255,6 +286,7 @@ function DialogBody() {
     } else if (result.failed > 0) {
       pushToast("The AI plan could not be applied", "error");
     }
+    return result;
   };
 
   const startEditTask = (taskId: string) => {
@@ -301,8 +333,9 @@ function DialogBody() {
     setEditingTaskId(null);
   };
 
-  const generate = async (rawPrompt?: string) => {
-    const value = (rawPrompt ?? prompt).trim();
+  const generate = async (approval: AiNeedsApproval) => {
+    const value = approval.prompt.trim();
+    const brief = approval.brief;
     if (!value || loading) return;
     if (value.length > MAX_PROMPT_LENGTH) {
       setError(`Keep the prompt under ${MAX_PROMPT_LENGTH} characters.`);
@@ -335,7 +368,11 @@ function DialogBody() {
       const response = await fetch("/api/ai/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: value, context }),
+        body: JSON.stringify({
+          prompt: value,
+          context,
+          ...(brief ? { brief } : {}),
+        }),
       });
       const payload: unknown = await response.json().catch(() => null);
       if (requestId !== requestIdRef.current) return;
@@ -355,6 +392,7 @@ function DialogBody() {
         return;
       }
       setPlan(data.plan);
+      setNeeds(null);
       if (data.provider) setProvider(data.provider);
       setFallback(Boolean(data.fallback));
       setFallbackReason(data.fallbackReason ?? null);
@@ -362,12 +400,13 @@ function DialogBody() {
       if (data.plan.tasks.length === 0) {
         pushToast("No matching design tasks found", "info");
       } else if (shouldAutoApply) {
-        applyPlanTasks(data.plan);
+        const result = applyPlanTasks(data.plan);
+        if (result && result.applied > 0 && result.failed === 0) close();
       }
     } catch {
       if (requestId !== requestIdRef.current) return;
       // Keep the agent useful even if the local API route is unreachable.
-      const localPlan = createLocalPlan(value, context);
+      const localPlan = createLocalPlan(value, context, brief);
       const fallbackPlan: AgentPlan = {
         ...localPlan,
         notes: [
@@ -376,6 +415,7 @@ function DialogBody() {
         ].slice(0, 6),
       };
       setPlan(fallbackPlan);
+      setNeeds(null);
       setProvider({ mode: "local", model: null });
       setFallback(true);
       setFallbackReason(
@@ -383,7 +423,8 @@ function DialogBody() {
       );
       rememberPrompt(value);
       if (shouldAutoApply && fallbackPlan.tasks.length > 0) {
-        applyPlanTasks(fallbackPlan);
+        const result = applyPlanTasks(fallbackPlan);
+        if (result && result.applied > 0 && result.failed === 0) close();
       }
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
@@ -392,7 +433,8 @@ function DialogBody() {
 
   const applyPlan = () => {
     if (!plan || plan.tasks.length === 0 || loading || outcome) return;
-    applyPlanTasks(plan);
+    const result = applyPlanTasks(plan);
+    if (result && result.applied > 0 && result.failed === 0) close();
   };
 
   const applyExample = (example: string) => {
@@ -435,9 +477,9 @@ function DialogBody() {
                 AI design agent
               </h2>
               <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-500">
-                Describe a design or edit in plain language. Generate editable
-                layers in the workspace as one undo step, or turn off
-                auto-apply to review and edit tasks first.
+                Describe a design or edit, confirm the needs, then generate
+                editable layers. Approved designs apply as one undo step and
+                close this window.
               </p>
             </div>
           </div>
@@ -484,6 +526,22 @@ function DialogBody() {
             )}
           </div>
 
+          {needs ? (
+            <AiNeedsForm
+              key={needs.id}
+              prompt={needs.prompt}
+              brief={needs.brief}
+              loading={loading}
+              error={error}
+              selectedCount={selectedIds.length}
+              shapeCount={shapeCount}
+              onEdit={() => {
+                if (error) setError(null);
+              }}
+              onSubmit={(approval) => void generate(approval)}
+            />
+          ) : (
+            <>
           <label
             htmlFor="ai-agent-prompt"
             className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500"
@@ -498,7 +556,7 @@ function DialogBody() {
             onKeyDown={(event) => {
               if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
                 event.preventDefault();
-                void generate();
+                reviewNeeds();
               }
             }}
             maxLength={MAX_PROMPT_LENGTH}
@@ -516,7 +574,7 @@ function DialogBody() {
                   disabled={loading}
                   className="size-3 accent-[#ff6b57]"
                 />
-                Apply to workspace automatically
+                Apply and close after generating
               </label>
               <span>
                 Ctrl/⌘ + Enter · {prompt.length}/{MAX_PROMPT_LENGTH}
@@ -525,25 +583,11 @@ function DialogBody() {
             <button
               type="button"
               disabled={!prompt.trim() || loading}
-              onClick={() => void generate()}
+              onClick={reviewNeeds}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#ff6b57] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#ff7d6b] disabled:pointer-events-none disabled:opacity-40"
             >
-              {loading ? (
-                <Loader2 className="size-3.5 animate-spin" strokeWidth={2} />
-              ) : (
-                <Sparkles className="size-3.5" strokeWidth={2} />
-              )}
-              {loading
-                ? autoApply
-                  ? "Generating…"
-                  : "Planning…"
-                : autoApply
-                  ? plan
-                    ? "Regenerate"
-                    : "Generate design"
-                  : plan
-                    ? "Re-plan"
-                    : "Plan tasks"}
+              <Sparkles className="size-3.5" strokeWidth={2} />
+              {plan ? "Review changes" : "Review design needs"}
             </button>
           </div>
 
@@ -774,41 +818,83 @@ function DialogBody() {
               )}
             </div>
           )}
+            </>
+          )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/5 px-5 py-3">
-          <p className="text-[10px] leading-relaxed text-zinc-600">
-            {outcome
-              ? outcome.applied > 0
-                ? "Applied as one history step. Press Ctrl/⌘+Z to undo the whole design."
-                : "No changes were applied. Review the task messages above."
-              : autoApply
-                ? "Generated layers are added to the workspace as one undoable step."
-                : "Review or edit plan tasks; applying adds normal layers as one undo step."}
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={close}
-              className="h-8 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white"
-            >
-              Close
-            </button>
-            <button
-              type="button"
-              onClick={applyPlan}
-              disabled={!plan || plan.tasks.length === 0 || loading || Boolean(outcome)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#ff6b57] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#ff7d6b] disabled:pointer-events-none disabled:opacity-40"
-            >
-              <Play className="size-3.5" strokeWidth={2} />
+        {needs ? (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/5 px-5 py-3">
+            <p className="text-[10px] leading-relaxed text-zinc-600">
+              Nothing is generated until you approve these needs.
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => {
+                  setNeeds(null);
+                  setError(null);
+                  textareaRef.current?.focus();
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white disabled:pointer-events-none disabled:opacity-40"
+              >
+                <ArrowLeft className="size-3.5" strokeWidth={2} />
+                Back
+              </button>
+              <button
+                type="submit"
+                form={AI_NEEDS_FORM_ID}
+                disabled={loading}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#ff6b57] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#ff7d6b] disabled:pointer-events-none disabled:opacity-40"
+              >
+                {loading ? (
+                  <Loader2 className="size-3.5 animate-spin" strokeWidth={2} />
+                ) : (
+                  <Check className="size-3.5" strokeWidth={2} />
+                )}
+                {loading ? "Creating design…" : "Approve & generate"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/5 px-5 py-3">
+            <p className="text-[10px] leading-relaxed text-zinc-600">
               {outcome
                 ? outcome.applied > 0
-                  ? "Applied"
-                  : "Nothing applied"
-                : "Apply plan"}
-            </button>
+                  ? "Applied as one history step. Press Ctrl/⌘+Z to undo the whole design."
+                  : "No changes were applied. Review the task messages above."
+                : plan
+                  ? autoApply
+                    ? "Review the result above, or close the window and keep editing."
+                    : "Review or edit plan tasks; applying adds layers as one undo step and closes this window."
+                  : autoApply
+                    ? "You'll confirm the design needs first, then the design is applied and this window closes."
+                    : "You'll confirm the design needs first, then review the tasks before applying."}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={close}
+                className="h-8 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={applyPlan}
+                disabled={!plan || plan.tasks.length === 0 || loading || Boolean(outcome)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#ff6b57] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#ff7d6b] disabled:pointer-events-none disabled:opacity-40"
+              >
+                <Play className="size-3.5" strokeWidth={2} />
+                {outcome
+                  ? outcome.applied > 0
+                    ? "Applied"
+                    : "Nothing applied"
+                  : "Apply plan"}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

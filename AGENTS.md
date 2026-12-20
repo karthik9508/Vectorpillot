@@ -231,16 +231,28 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   Image tasks are attached server-side after sanitization as validated
   `data:image/...;base64,...` URLs; never accept model-supplied image data.
   Without an image key the image task is dropped with a plan note.
-- The AI dialog defaults to auto-applying a generated plan to the workspace and
-  offers a toggle to review tasks first; both paths use the same sanitizer and
-  `applyAgentPlan` single history batch. Model failures fall back to the local
-  planner with `fallbackReason` shown in the dialog; the HTTP request retries
-  once with a minimal payload if a provider rejects JSON mode/temperature.
-- Each plan task can be edited inline before applying
+- The AI dialog always asks for confirmation before calling the planner. For
+  composite design prompts it infers an editable `DesignBrief`
+  (`src/lib/ai/brief.ts`: kind, size, style, colours, headline, subtitle, CTA)
+  and shows it in `ai-needs-form.tsx`; plain edit prompts confirm the
+  instruction text. Approving submits `{ prompt, brief? }` to `/api/ai/plan`;
+  `sanitizeDesignBrief` re-validates the brief server-side and the approved
+  fields override conflicting details in both the model request
+  (`approvedNeeds`) and the offline planner (`createLocalPlan` brief arg).
+  Never call the model from the dialog before approval.
+- After approval the dialog auto-applies successful plans and closes; if the
+  user turns off auto-apply, generated plans are reviewed first and applying a
+  successful plan also closes the dialog. Both paths use the same sanitizer and
+  `applyAgentPlan` single history batch. Plans with failed tasks stay open for
+  inspection. Model failures fall back to the local planner with
+  `fallbackReason` shown in the dialog; the HTTP request retries once with a
+  minimal payload if a provider rejects JSON mode/temperature.
+- Each plan task can be edited inline in review mode
   (`src/components/editor/ai-task-editor.tsx`); edits are re-validated with
   `sanitizeAgentAction` before replacing the task action. If a plan was already
-  applied, starting an edit reverts that single history batch only while it is
-  still the latest workspace change, then lets the edited plan be re-applied.
+  applied and the dialog stayed open because of failures, starting an edit
+  reverts that single history batch only while it is still the latest
+  workspace change, then lets the edited plan be re-applied.
 - AI settings are server-only and are never stored in documents. Never send the
   API key to the client or include it in error responses.
 - Adding an AI action means updating the action types, the sanitizer, the

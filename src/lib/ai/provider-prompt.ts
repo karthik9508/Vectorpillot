@@ -39,6 +39,7 @@ export function openAiPrompt(): string {
     'Target is one of: {"kind":"selection"}, {"kind":"last"}, {"kind":"all"}, {"kind":"created"} (layers made earlier in this plan), {"kind":"name","value":"Layer name"}, {"kind":"type","value":"rect"|"ellipse"|"line"|"path"|"image"|"text"|"barcode"|"qr"}.',
     "",
     "Rules:",
+    "- `approvedNeeds` is a user-approved brief. When it is present, its kind, width, height, style, background, accent, title, subtitle and cta are authoritative over conflicting details in the prompt. Use the prompt for extra content such as QR/barcode data, contact details, image requests and layout preferences. Empty subtitle or cta means omit that text. When `approvedNeeds` is null, infer the needs from the prompt.",
     "- Use at most 24 tasks. Prefer complete, well-composed layouts when asked to design a poster, flyer, social post, story, banner, invitation, card or business card: set page, background shapes, headline/subtitle text, accent button or details, optional QR/barcode, then group the generated layers with target created.",
     "- Text layers need explicit wrap width, sensible font sizes and readable contrast against the page background.",
     "- For QR codes use a short URL or text (default https://vectorpilot.app). For barcodes respect format rules (EAN-13/EAN-8/UPC-A digits, Code 39 uppercase letters/digits).",
