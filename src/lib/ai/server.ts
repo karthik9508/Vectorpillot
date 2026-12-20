@@ -17,6 +17,7 @@ import {
   sanitizeAgentPlan,
 } from "./actions";
 import { sanitizeAgentContext } from "./context";
+import { attachPlanImages } from "./image";
 import { createLocalPlan } from "./planner";
 import { MAX_PROMPT_LENGTH } from "./types";
 import type {
@@ -266,20 +267,20 @@ export async function planAgentRequest(
     const modelResult = await requestModelPlan(config, request);
     if (modelResult.ok) {
       return {
-        plan: modelResult.plan,
+        plan: await attachPlanImages(modelResult.plan),
         provider: { mode: "model", model: config.model },
       };
     }
 
     const localPlan = createLocalPlan(request.prompt, request.context);
     return {
-      plan: {
+      plan: await attachPlanImages({
         ...localPlan,
         notes: [
           "The configured model was unavailable, so the built-in planner handled this request.",
           ...(localPlan.notes ?? []),
         ].slice(0, 6),
-      },
+      }),
       provider: { mode: "local", model: null },
       fallback: true,
       fallbackReason: modelResult.reason,
@@ -287,7 +288,9 @@ export async function planAgentRequest(
   }
 
   return {
-    plan: createLocalPlan(request.prompt, request.context),
+    plan: await attachPlanImages(
+      createLocalPlan(request.prompt, request.context),
+    ),
     provider: { mode: "local", model: null },
   };
 }

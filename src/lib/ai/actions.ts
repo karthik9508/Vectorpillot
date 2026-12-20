@@ -32,6 +32,11 @@ import {
 export const MAX_COORDINATE = 1_000_000;
 export const MAX_TEXT_LENGTH = 2000;
 export const MAX_DATA_LENGTH = 4000;
+export const MAX_IMAGE_PROMPT_LENGTH = 1200;
+
+const MAX_IMAGE_DATA_URL = 32 * 1024 * 1024;
+const IMAGE_DATA_URL =
+  /^data:image\/(?:png|jpe?g|webp|gif|avif);base64,[a-z0-9+/=\s]+$/i;
 
 /** Friendly named colours accepted in prompts and model output. */
 export const COLOR_NAMES: Record<string, string> = {
@@ -487,6 +492,33 @@ export function sanitizeAgentAction(raw: unknown): AgentAction | null {
     return action;
   }
 
+  if (type === "create-image") {
+    const prompt = trimmedString(record.prompt, MAX_IMAGE_PROMPT_LENGTH);
+    if (!prompt) return null;
+    const action: AgentAction = { type: "create-image", prompt };
+    const x = finiteNumber(record.x, -MAX_COORDINATE, MAX_COORDINATE);
+    const y = finiteNumber(record.y, -MAX_COORDINATE, MAX_COORDINATE);
+    const width = finiteNumber(record.width, 1, 100_000);
+    const height = finiteNumber(record.height, 1, 100_000);
+    const opacity = finiteNumber(record.opacity, 0, 1);
+    const name = trimmedString(record.name, 120);
+    if (x !== undefined) action.x = x;
+    if (y !== undefined) action.y = y;
+    if (width !== undefined) action.width = width;
+    if (height !== undefined) action.height = height;
+    if (opacity !== undefined) action.opacity = opacity;
+    if (name) action.name = name;
+    if (
+      typeof record.src === "string" &&
+      record.src.length > 0 &&
+      record.src.length <= MAX_IMAGE_DATA_URL &&
+      IMAGE_DATA_URL.test(record.src)
+    ) {
+      action.src = record.src;
+    }
+    return action;
+  }
+
   if (type === "update-target") {
     const patch = sanitizePatch(record.patch);
     if (!patch) return null;
@@ -679,6 +711,8 @@ function defaultTaskTitle(action: AgentAction): string {
       return "Add QR code";
     case "create-barcode":
       return "Add barcode";
+    case "create-image":
+      return "Add AI image";
     case "update-target":
       return "Update layers";
     case "delete-target":

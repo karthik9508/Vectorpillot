@@ -222,6 +222,15 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   `VECTORPILOT_AI_BASE_URL` (default `https://api.openai.com/v1`; a full
   `/chat/completions` URL is also accepted), `VECTORPILOT_AI_MODEL` (default
   `gpt-4o-mini`).
+- Optional AI image env (used for occasional `create-image` tasks, at most one
+  per plan): `VECTORPILOT_IMAGE_API_KEY` (or `OPENAI_IMAGE_API_KEY` /
+  `OPENAI_API_KEY`), `VECTORPILOT_IMAGE_BASE_URL` (default
+  `https://api.openai.com/v1`), `VECTORPILOT_IMAGE_MODEL` (default
+  `gpt-image-1`), `VECTORPILOT_IMAGE_SIZE` (default `1024x1024`) and
+  `VECTORPILOT_IMAGE_QUALITY` (defaults to `low` for `gpt-image*` models).
+  Image tasks are attached server-side after sanitization as validated
+  `data:image/...;base64,...` URLs; never accept model-supplied image data.
+  Without an image key the image task is dropped with a plan note.
 - The AI dialog defaults to auto-applying a generated plan to the workspace and
   offers a toggle to review tasks first; both paths use the same sanitizer and
   `applyAgentPlan` single history batch. Model failures fall back to the local

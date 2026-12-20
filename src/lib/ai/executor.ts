@@ -10,6 +10,7 @@ import { distributePatches } from "@/lib/editor/arrange";
 import { encodeBarcode, validateQrContent } from "@/lib/editor/codes";
 import {
   createBarcodeShape,
+  createImageShape,
   createQrShape,
   createShape,
   createTextShape,
@@ -24,6 +25,7 @@ import {
 import { useEditorStore } from "@/lib/editor/store";
 import type {
   Bounds,
+  ImageShape,
   Shape,
   ShapePatch,
   ShapeType,
@@ -318,6 +320,39 @@ function applyCreate(action: AgentAction, createdIds: string[], setLast: (id: st
     createdIds.push(shape.id);
     setLast(shape.id);
     return "Barcode added.";
+  }
+
+  if (action.type === "create-image") {
+    if (!action.src) {
+      throw new TaskError("No generated image is attached to this task.");
+    }
+    const base = createImageShape(
+      { src: action.src, width: 1024, height: 1024 },
+      artboard,
+      action.name ?? nextShapeName(shapes, "image"),
+    );
+    const width = action.width ?? base.width;
+    const height =
+      action.height ??
+      (action.width !== undefined
+        ? (width * base.naturalHeight) / base.naturalWidth
+        : base.height);
+    const x = action.x ?? (artboard.width - width) / 2;
+    const y = action.y ?? (artboard.height - height) / 2;
+    const shape: ImageShape = {
+      ...base,
+      x,
+      y,
+      width,
+      height,
+      opacity: action.opacity ?? 1,
+    };
+    ensureCheckpoint();
+    store.addShape(shape);
+    store.selectShape(shape.id);
+    createdIds.push(shape.id);
+    setLast(shape.id);
+    return "AI image layer added.";
   }
 
   throw new TaskError("Unsupported create action.");

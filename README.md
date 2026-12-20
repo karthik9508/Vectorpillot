@@ -176,7 +176,17 @@ Postgres with row-level security.
   or business card, or ask to edit the layers already on the canvas
 - The agent returns a plan of constrained editor actions: page
   size/background, create/update/move/duplicate/delete, select, align,
-  distribute, group/ungroup, QR/barcode creation and code edits
+  distribute, group/ungroup, QR/barcode creation, code edits and occasional
+  minimalist AI image creation
+- **AI images (minimal usage)**: when a prompt asks for a photo, picture,
+  illustration, artwork, logo graphic, mascot or background image, the planner
+  can add one `create-image` task (explicit commands such as `Generate a
+  minimalist illustration of a paper boat` also work offline). An OpenAI image
+  model (`gpt-image-1` by default) generates it on the server and it is inserted
+  as a normal editable Image layer; vector shapes, text, QR codes and barcodes
+  stay real editable layers. Each plan generates at most one image to keep image
+  use sparing, and if the image provider is not configured the image task is
+  skipped with a note while the rest of the design still applies
 - **Generate design** plans the prompt and applies it to the workspace
   immediately as normal editable layers with a single undo checkpoint (`Ctrl/⌘
   Z` undoes the whole design). Turn off **Apply to workspace automatically** to
@@ -184,14 +194,18 @@ Postgres with row-level security.
   it applied or why it was skipped or failed
 - **Edit any task** with its pencil button before applying: change page size
   and background, shape geometry/radius/colour/opacity, text content and
-  typography, QR/barcode data and colours, move/duplicate offsets, alignment
-  or distribution options. Edited values are re-validated through the same
-  sanitizer. If a plan was already auto-applied, opening the editor reverts
-  that applied batch so you can change a task and apply it again
+  typography, QR/barcode data and colours, image position/size/opacity,
+  move/duplicate offsets, alignment or distribution options. Edited values are
+  re-validated through the same sanitizer. If a plan was already auto-applied,
+  opening the editor reverts that applied batch so you can change a task and
+  apply it again
 - A deterministic offline planner is always available with no API key. It
   understands composite layouts plus commands such as `Add a red rectangle
   320x180 at 100, 120`, `Make the selected layers bold and white`, `Distribute
-  the selected layers horizontally`, or `Add a QR code for https://vectorpilot.app`
+  the selected layers horizontally`, `Add a QR code for https://vectorpilot.app`,
+  or `Generate a minimalist illustration of a paper boat`. Explicit image
+  prompts use the configured OpenAI-compatible image provider when its key is
+  present.
 - **Optional model provider**: set `VECTORPILOT_AI_API_KEY` (or `OPENAI_API_KEY`)
   to route planning through an OpenAI-compatible `/chat/completions` endpoint.
   `VECTORPILOT_AI_BASE_URL` defaults to `https://api.openai.com/v1` (a full
@@ -203,6 +217,7 @@ Postgres with row-level security.
   planner answers instead with a visible warning explaining why
 - Prompt with `Ctrl/⌘ Enter`; examples and recent prompts (stored locally under
   `vectorpilot:ai-history`) are shown in the dialog, along with the active planner
+  and an `Images · <model>` pill when AI image generation is configured
 
 ### Landing page & accounts (Stage 8)
 
@@ -347,6 +362,24 @@ VECTORPILOT_AI_MODEL=deepseek-chat
 
 `deepseek-chat` returns structured JSON plans reliably; the status pill should
 show `Model · deepseek-chat` after restarting the dev server.
+
+DeepSeek returns text plans only, so occasional AI image generation uses a
+separate OpenAI-compatible image provider. Add an OpenAI key to `.env.local`:
+
+```bash
+VECTORPILOT_IMAGE_API_KEY=sk-...                    # OpenAI key; not the DeepSeek key
+VECTORPILOT_IMAGE_BASE_URL=https://api.openai.com/v1  # optional
+VECTORPILOT_IMAGE_MODEL=gpt-image-1                 # optional; e.g. dall-e-3 or gpt-image-1-mini
+VECTORPILOT_IMAGE_SIZE=1024x1024                    # optional
+VECTORPILOT_IMAGE_QUALITY=low                       # optional; defaults to low for gpt-image models
+```
+
+`OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_IMAGE_MODEL` are accepted as
+fallbacks. The server requests at most one 1024×1024 image per plan only when
+the prompt asks for visual artwork, converts `b64_json` or image URLs into a
+self-contained PNG/JPEG/WebP data URL, and rejects oversized or invalid results.
+When image generation is configured the AI dialog shows an `Images · <model>`
+pill; without an image key the image task is skipped with a visible plan note.
 
 Documents saved by earlier versions in `.data/documents.json` can be copied into
 an existing Supabase Auth account. The import script needs the server-only

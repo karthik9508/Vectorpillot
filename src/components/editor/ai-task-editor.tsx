@@ -291,6 +291,15 @@ function fieldsForAction(action: AgentAction): FieldDef[] {
         color("background", "Background"),
         num("quietZone", "Quiet zone", { min: 0, max: 64, step: 1 }),
       ];
+    case "create-image":
+      return [
+        text("name", "Layer name", { placeholder: "Optional" }),
+        num("x", "X (px)", { step: 1 }),
+        num("y", "Y (px)", { step: 1 }),
+        num("width", "Width (px)", { min: 1, step: 1 }),
+        num("height", "Height (px)", { min: 1, step: 1 }),
+        num("opacity", "Opacity", { min: 0, max: 1, step: 0.05 }),
+      ];
     case "update-target": {
       const patch = action.patch as Record<string, unknown>;
       return PATCH_FIELD_ORDER.filter((key) => key in patch).map((key) => ({
@@ -431,6 +440,20 @@ export function describeTaskAction(action: AgentAction): string {
             action.height !== undefined ? shortNumber(action.height) : "auto"
           } px`,
         );
+      }
+      return parts.join(" · ");
+    }
+    case "create-image": {
+      const parts: string[] = [`“${truncate(action.prompt)}”`];
+      if (action.width !== undefined || action.height !== undefined) {
+        parts.push(
+          `${action.width !== undefined ? shortNumber(action.width) : "auto"} × ${
+            action.height !== undefined ? shortNumber(action.height) : "auto"
+          } px`,
+        );
+      }
+      if (action.opacity !== undefined) {
+        parts.push(`${shortNumber(action.opacity * 100)}% opacity`);
       }
       return parts.join(" · ");
     }

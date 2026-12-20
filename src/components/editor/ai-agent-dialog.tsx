@@ -19,6 +19,7 @@ import {
   MAX_PROMPT_LENGTH,
   type AgentAction,
   type AgentApplyOutcome,
+  type AgentImageProviderInfo,
   type AgentPlan,
   type AgentPlanResponse,
   type AgentProviderInfo,
@@ -82,6 +83,8 @@ function actionLabel(type: ReturnType<typeof actionKind>): string {
       return "QR code";
     case "create-barcode":
       return "Barcode";
+    case "create-image":
+      return "Image";
     case "update-target":
       return "Edit";
     case "delete-target":
@@ -127,6 +130,10 @@ function DialogBody() {
     mode: "local",
     model: null,
   });
+  const [imageProvider, setImageProvider] = useState<AgentImageProviderInfo>({
+    mode: "none",
+    model: null,
+  });
   const [fallback, setFallback] = useState(false);
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [autoApply, setAutoApply] = useState(true);
@@ -155,6 +162,9 @@ function DialogBody() {
         if (!active) return;
         if (payload?.provider?.mode === "model") {
           setProvider(payload.provider);
+        }
+        if (payload?.image?.mode === "image") {
+          setImageProvider(payload.image);
         }
       })
       .catch(() => {
@@ -457,6 +467,12 @@ function DialogBody() {
               />
               {providerLabel}
             </span>
+            {imageProvider.mode === "image" && imageProvider.model && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/20 bg-amber-400/10 px-2 py-0.5 font-medium text-amber-200">
+                <span className="size-1.5 rounded-full bg-amber-300" />
+                Images · {imageProvider.model}
+              </span>
+            )}
             <span className="rounded-full border border-white/5 bg-white/[0.02] px-2 py-0.5 text-zinc-500">
               {documentName} · {artboard.width} × {artboard.height} px ·{" "}
               {shapeCount} {shapeCount === 1 ? "layer" : "layers"}
@@ -575,14 +591,16 @@ function DialogBody() {
                 <ul className="mt-2 grid gap-1.5 text-[11px] leading-relaxed text-zinc-500 sm:grid-cols-2">
                   <li>• Compose posters, flyers, social posts, stories, banners, invitations and cards.</li>
                   <li>• Add or edit text, rectangles, ellipses, lines, QR codes and barcodes.</li>
+                  <li>• Generate one minimalist AI image when asked for a photo, illustration or artwork.</li>
                   <li>• Restyle, move, resize, rename or delete selected layers.</li>
                   <li>• Align, distribute, group, duplicate and update page size or background.</li>
                 </ul>
                 <p className="mt-2 text-[10px] leading-relaxed text-zinc-600">
-                  Everything is added as normal editable vector layers. Set
+                  Everything is added as normal editable layers. Set
                   VECTORPILOT_AI_API_KEY on the server (and restart) to use an
                   OpenAI-compatible AI model; without a key, the deterministic
-                  built-in planner handles prompts locally.
+                  built-in planner handles prompts locally. AI image layers
+                  need an OpenAI image key in VECTORPILOT_IMAGE_API_KEY.
                 </p>
               </div>
 

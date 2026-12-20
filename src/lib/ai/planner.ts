@@ -59,7 +59,7 @@ const SHAPE_NOUNS: { pattern: RegExp; type: ShapeType }[] = [
   { pattern: /\b(?:ellipses?|circles?|ovals?)\b/i, type: "ellipse" },
   { pattern: /\blines?\b/i, type: "line" },
   { pattern: /\bpaths?\b/i, type: "path" },
-  { pattern: /\b(?:images?|photos?|pictures?)\b/i, type: "image" },
+  { pattern: /\b(?:images?|photos?|pictures?|illustrations?|artworks?)\b/i, type: "image" },
 ];
 
 type PlanState = {
@@ -121,6 +121,8 @@ function pendingLastSize(state: PlanState): { width: number; height: number } | 
       }
       case "create-barcode":
         return { width: action.width ?? 280, height: action.height ?? 112 };
+      case "create-image":
+        return { width: action.width ?? 640, height: action.height ?? 480 };
       case "create-line":
         return {
           width: Math.abs((action.x2 ?? 360) - (action.x1 ?? 0)),
@@ -557,6 +559,38 @@ function extractCreateBarcodeData(
   return defaultBarcodeData(format);
 }
 
+function extractCreateImagePrompt(clause: string): string {
+  const quoted = extractQuoted(clause);
+  if (quoted[0]) return quoted[0].slice(0, 1200);
+
+  let text = clause
+    .replace(
+      /^\s*(?:please\s+)?(?:(?:can|could)\s+you\s+)?(?:add|create|draw|insert|place|put|make|build|generate|render|design)\s+(?:me\s+)?/i,
+      "",
+    )
+    .replace(/^(?:a|an|the|some)\s+/i, "")
+    .replace(/^\d{2,5}\s*(?:x|×|by)\s*\d{2,5}\s*(?:px|pixels?)?\s+/i, "");
+  const noun =
+    /^(?:(?:minimal(?:ist(?:ic)?)?|simple|clean|modern|flat|ai(?:-generated)?|small)\s+)*(?:image|photo(?:graph)?|picture|illustration|artwork|graphic)\b\s*(?:of|showing|depicting|featuring|with|for|:|-)?\s*/i;
+  text = text
+    .replace(noun, "")
+    .replace(
+      /\s+\b(?:at|position(?:ed)?|to)\s+-?\d+(?:\.\d+)?\s*[, ]\s*-?\d+(?:\.\d+)?\s*(?:px)?\b.*$/i,
+      "",
+    )
+    .replace(
+      /\s+\b(?:size|width|height|opacity)\s*(?:of|to|=)?\s*\d+(?:\.\d+)?(?:\s*(?:x|×|by)\s*\d+(?:\.\d+)?)?(?:\s*(?:px|pixels?|%))?\b.*$/i,
+      "",
+    )
+    .replace(/\s+\b\d{1,5}\s*(?:x|×|by)\s*\d{1,5}\s*(?:px|pixels?)?\b.*$/i, "")
+    .replace(/[.,;:\s]+$/, "")
+    .trim();
+  return (text || "minimalist abstract background, clean modern composition, no text").slice(
+    0,
+    1200,
+  );
+}
+
 function parseCreatedCount(clause: string, type: ShapeType): number {
   if (type === "qr" || type === "barcode") return 1;
   const nouns =
@@ -592,6 +626,8 @@ function handleCreateClause(
     );
   const createIntent =
     /\b(?:add|create|draw|insert|place|put)\b/i.test(clause) ||
+    (type === "image" &&
+      /\b(?:generate|render|design|make|build)\b/i.test(clause)) ||
     /\b(?:make|build)\s+(?:me\s+)?(?:a|an|\d+|some)\b/i.test(clause);
   if (!createIntent || blockedCreateStyle) return false;
 
@@ -659,6 +695,28 @@ function handleCreateClause(
         ...(opacity !== undefined ? { opacity } : {}),
       });
     }
+    return true;
+  }
+
+  if (type === "image") {
+    const prompt = extractCreateImagePrompt(clause);
+    const width = Math.min(100_000, Math.max(1, dims?.width ?? 640));
+    const height = Math.min(100_000, Math.max(1, dims?.height ?? 480));
+    const placed =
+      position ?? placementFromWords(clause, width, height, context);
+    const x = placed?.x ?? (artboard.width - width) / 2 + offset;
+    const y = placed?.y ?? (artboard.height - height) / 2 + offset;
+    const opacity = parseOpacity(clause);
+
+    addCreated(state, "Add AI image", `“${prompt.slice(0, 60)}”`, {
+      type: "create-image",
+      prompt,
+      x: round(x),
+      y: round(y),
+      width: round(width),
+      height: round(height),
+      ...(opacity !== undefined ? { opacity } : {}),
+    });
     return true;
   }
 
@@ -767,7 +825,7 @@ function handleCreateClause(
     return true;
   }
 
-  if (type === "path" || type === "image") return false;
+  if (type === "path") return false;
 
   // Rectangle / ellipse
   const widthAttr =

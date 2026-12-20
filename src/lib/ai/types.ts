@@ -133,6 +133,21 @@ export type AgentAction =
       quietZone?: number;
       name?: string;
     }
+  | {
+      /**
+       * Minimal AI-generated image layer. The planner supplies `prompt`; the
+       * server attaches the validated `src` data URL after generation.
+       */
+      type: "create-image";
+      prompt: string;
+      src?: string;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      opacity?: number;
+      name?: string;
+    }
   | { type: "update-target"; target?: AgentTarget; patch: AgentPatch }
   | { type: "delete-target"; target?: AgentTarget }
   | {
@@ -217,6 +232,11 @@ export type AgentProviderInfo = {
   model: string | null;
 };
 
+export type AgentImageProviderInfo = {
+  mode: "none" | "image";
+  model: string | null;
+};
+
 export type AgentPlanResponse = {
   plan: AgentPlan;
   provider: AgentProviderInfo;
@@ -228,4 +248,5 @@ export type AgentPlanResponse = {
 
 export type AgentStatusResponse = {
   provider: AgentProviderInfo;
+  image?: AgentImageProviderInfo;
 };
