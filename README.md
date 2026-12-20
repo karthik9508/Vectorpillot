@@ -81,11 +81,15 @@ Postgres with row-level security.
 - Typography panel: content, **Text type** (`Artistic` / `Paragraph`), font
   family grouped by category, size, weight, italic, left/center/right alignment,
   line height and text color
-- **Bundled fonts**: 17 self-hosted typefaces (Inter, Roboto, Open Sans,
-  Montserrat, Poppins, Lato, Oswald, Bebas Neue, Playfair Display, Merriweather,
-  Lora, Libre Baskerville, JetBrains Mono, Space Mono, Dancing Script, Pacifico
-  and Lobster) plus the system Georgia/Times serif and monospace stacks; font
-  licenses are included in `public/fonts/LICENSES.txt`
+- **Bundled fonts**: 117 self-hosted typefaces plus the system Georgia/Times
+  serif and monospace stacks. The catalog covers everyday sans-serif (Inter,
+  Roboto, Open Sans, Montserrat, Poppins, Lato, DM Sans, Nunito, Work Sans,
+  Quicksand, Ubuntu and more), serif (Playfair Display, Merriweather, Lora,
+  Libre Baskerville, EB Garamond, Crimson Pro, Bitter and more), monospace
+  (JetBrains Mono, Fira Code, IBM Plex Mono, Inconsolata and more), display
+  (Oswald, Bebas Neue, Anton, Bungee and more) and script/handwriting (Dancing
+  Script, Pacifico, Lobster, Caveat, Great Vibes and more) fonts. Font licenses
+  are included in `public/fonts/LICENSES.txt`
 - **Fonts manager**: open it from the Typography panel or the Document panel to
   install custom fonts from a TTF, OTF, WOFF or WOFF2 file (15 MB max) or from a
   direct font-file or CSS stylesheet URL such as a Google Fonts link. Installed

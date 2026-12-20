@@ -5,6 +5,12 @@
  * schema; the server re-validates everything with `sanitizeAgentPlan`.
  */
 
+import { TEXT_FONT_OPTIONS } from "@/lib/editor/text";
+
+const BUNDLED_FONT_IDS = TEXT_FONT_OPTIONS.map(
+  (option) => `'${option.id}'`,
+).join(", ");
+
 export function openAiPrompt(): string {
   return [
     "You are the design planning agent for VectorPilot, a browser vector editor.",
@@ -36,7 +42,7 @@ export function openAiPrompt(): string {
     "- Text layers need explicit wrap width, sensible font sizes and readable contrast against the page background.",
     "- For QR codes use a short URL or text (default https://vectorpilot.app). For barcodes respect format rules (EAN-13/EAN-8/UPC-A digits, Code 39 uppercase letters/digits).",
     "- Only reference layers that exist in the supplied document context, or use selection/last/created/all/type.",
-    "- Font family values: use 'sans' (Inter), 'serif' (Georgia), 'mono' (system monospace), or a bundled font id: 'roboto', 'open-sans', 'montserrat', 'poppins', 'lato', 'oswald', 'bebas-neue', 'playfair-display', 'merriweather', 'lora', 'libre-baskerville', 'jetbrains-mono', 'space-mono', 'dancing-script', 'pacifico', 'lobster'. Default to 'sans'.",
+    `- Font family values: use one of these bundled font ids (default 'sans'): ${BUNDLED_FONT_IDS}. 'serif' is Georgia/Times and 'mono' is system monospace.`,
     "- Keep names short because they appear in the layers panel. Respond with valid JSON only.",
   ].join("\n");
 }

@@ -9,6 +9,7 @@
  * server-side or test environments working.
  */
 
+import { ADDITIONAL_FONTS, type FontVariantKey } from "./font-catalog";
 import type { Bounds, TextShape } from "./types";
 
 export type FontCategory = "sans" | "serif" | "mono" | "display" | "script";
@@ -61,6 +62,40 @@ const REGULAR_BOLD_VARIANTS: Array<[number, "normal" | "italic"]> = [
 const NORMAL_VARIANTS: Array<[number, "normal" | "italic"]> = [
   [400, "normal"],
 ];
+
+const CATALOG_VARIANTS: Record<
+  FontVariantKey,
+  [number, "normal" | "italic"]
+> = {
+  "400": [400, "normal"],
+  "400i": [400, "italic"],
+  "700": [700, "normal"],
+  "700i": [700, "italic"],
+};
+
+function catalogFontStack(label: string, category: FontCategory): string {
+  const family = /\s/.test(label) ? `'${label}'` : label;
+  if (category === "serif") return `${family}, Georgia, serif`;
+  if (category === "mono") return `${family}, ui-monospace, Consolas, monospace`;
+  if (category === "script") return `${family}, 'Segoe Script', cursive`;
+  return `${family}, Inter, ui-sans-serif, sans-serif`;
+}
+
+function additionalFontOption(
+  entry: (typeof ADDITIONAL_FONTS)[number],
+): TextFontOption {
+  return {
+    id: entry.slug,
+    label: entry.label,
+    stack: catalogFontStack(entry.label, entry.category),
+    category: entry.category,
+    family: entry.label,
+    files: fontFiles(
+      entry.slug,
+      entry.variants.map((variant) => CATALOG_VARIANTS[variant]),
+    ),
+  };
+}
 
 /** Font stacks offered in the inspector. */
 export const TEXT_FONT_OPTIONS: TextFontOption[] = [
@@ -217,7 +252,12 @@ export const TEXT_FONT_OPTIONS: TextFontOption[] = [
     family: "Lobster",
     files: fontFiles("lobster", NORMAL_VARIANTS),
   },
+  ...ADDITIONAL_FONTS.map(additionalFontOption),
 ];
+
+export const BUNDLED_FONT_COUNT = TEXT_FONT_OPTIONS.filter(
+  (option) => option.family !== null,
+).length;
 
 export const DEFAULT_TEXT_FONT = TEXT_FONT_OPTIONS[0].stack;
 

@@ -177,10 +177,15 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 - Built-in text fonts live in `TEXT_FONT_OPTIONS` (`src/lib/editor/text.ts`) with
   self-hosted WOFF files in `public/fonts` (licenses in
   `public/fonts/LICENSES.txt`) and `@font-face` rules in `src/app/fonts.css`,
-  imported by `src/app/layout.tsx`. Keep the existing `sans`/`serif`/`mono`
-  stacks first and unchanged for document compatibility; add new bundled fonts
-  to `TEXT_FONT_OPTIONS`, copy their WOFF files and add matching `@font-face`
-  rules.
+  imported by `src/app/layout.tsx`. The 17 original families are declared in
+  `text.ts`; the 100 additional everyday fonts live in
+  `src/lib/editor/font-catalog.ts` (`ADDITIONAL_FONTS`, with the WOFF variants
+  present on disk) and are mapped into `TEXT_FONT_OPTIONS` at module load.
+  Keep the existing `sans`/`serif`/`mono` stacks first and unchanged for document
+  compatibility; add new bundled fonts to `font-catalog.ts` (or `text.ts` for a
+  special stack), copy their WOFF files, add matching `@font-face` rules and
+  append the license text. `BUNDLED_FONT_COUNT` derives the count shown in the
+  Fonts dialog.
 - Custom fonts are installed in `fonts-dialog.tsx` and managed by
   `src/lib/editor/fonts.ts`: TTF/OTF/WOFF/WOFF2 validation, `FontFace` loading
   and IndexedDB persistence under `vectorpilot-fonts`. They are browser-local
@@ -192,7 +197,8 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   the base-14 fonts for WOFF2/OTF and system stacks. Call
   `clearTextMeasureCache()` when font faces load or fonts are installed/removed
   so text re-measures. AI `normalizeFontFamily` accepts bundled ids, labels and
-  family names; keep the provider prompt font list in sync.
+  family names; `openAiPrompt()` derives its font id list from
+  `TEXT_FONT_OPTIONS`, so new bundled fonts are included automatically.
 - Preserve existing behavior when touching the editor: undo/redo, groups,
   snapping, alignment/distribution, page setup, barcodes/QR, text editing,
   exports and `.coral` / `.vectorpilot` compatibility.

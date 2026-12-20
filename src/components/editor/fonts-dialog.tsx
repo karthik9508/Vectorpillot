@@ -16,6 +16,7 @@ import {
   removeCustomFont,
   useFontStore,
 } from "@/lib/editor/fonts";
+import { BUNDLED_FONT_COUNT } from "@/lib/editor/text";
 import { useToastStore } from "@/lib/ui/toast";
 import { useUiStore } from "@/lib/ui/store";
 
@@ -144,8 +145,9 @@ function DialogBody() {
               </h2>
               <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-500">
                 Add a font file from your computer or install one from a font
-                source URL. VectorPilot ships 17 bundled fonts; installed fonts
-                are saved in this browser and appear in the text font picker.
+                source URL. VectorPilot ships {BUNDLED_FONT_COUNT} bundled
+                fonts; installed fonts are saved in this browser and appear in
+                the text font picker.
               </p>
             </div>
           </div>
