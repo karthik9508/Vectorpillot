@@ -10,6 +10,7 @@ import {
   FileText,
   FolderOpen,
   Image as ImageIcon,
+  Loader2,
   Save,
   Upload,
 } from "lucide-react";
@@ -37,35 +38,38 @@ const EXPORT_OPTIONS: {
   {
     format: "svg",
     label: "SVG",
-    description: "Scalable vector file",
+    description: "Current page · scalable vector file",
     icon: FileCode2,
   },
   {
     format: "png",
     label: "PNG",
-    description: "2× raster image",
+    description: "Current page · 2× raster image",
     icon: ImageIcon,
   },
   {
     format: "pdf",
     label: "PDF",
-    description: "Print-ready vector document",
+    description: "All pages · print-ready vector document",
     icon: FileText,
   },
   {
     format: "vectorpilot",
     label: "VectorPilot file",
-    description: "Editable .vectorpilot document",
+    description: "All pages · editable .vectorpilot document",
     icon: Braces,
   },
 ];
 
 export function DocumentActions() {
   const saveState = useEditorStore((state) => state.saveState);
-  const shapeCount = useEditorStore((state) => state.shapes.length);
+  const hasArtwork = useEditorStore((state) =>
+    state.pages.some((page) => page.shapes.length > 0),
+  );
   const openDocuments = useUiStore((state) => state.openDocuments);
 
   const [exportOpen, setExportOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -104,17 +108,22 @@ export function DocumentActions() {
   };
 
   const handleFile = async (file: File) => {
-    // Images are added as a layer; documents and PDFs replace the canvas.
+    // Images are added as a layer; documents and PDFs replace the workspace.
     if (
       !isRasterImageFile(file) &&
       hasUnsavedChanges() &&
       !window.confirm(
-        "Importing replaces the current canvas. Continue without saving?",
+        "Importing replaces the current document. Continue without saving?",
       )
     ) {
       return;
     }
-    await importSelectedFile(file);
+    setImporting(true);
+    try {
+      await importSelectedFile(file);
+    } finally {
+      setImporting(false);
+    }
   };
 
   const chooseExport = (format: DownloadFormat) => {
@@ -148,11 +157,20 @@ export function DocumentActions() {
       <button
         type="button"
         onClick={() => fileRef.current?.click()}
-        title="Import an image, SVG, PDF or .vectorpilot file from your computer"
+        disabled={importing}
+        title={
+          importing
+            ? "Importing…"
+            : "Import an image, SVG, PDF or .vectorpilot file from your computer"
+        }
         aria-label="Import from system"
         className={`${SECONDARY_BUTTON} px-2`}
       >
-        <Upload className="size-3.5" strokeWidth={1.75} />
+        {importing ? (
+          <Loader2 className="size-3.5 animate-spin" strokeWidth={1.75} />
+        ) : (
+          <Upload className="size-3.5" strokeWidth={1.75} />
+        )}
       </button>
 
       <input
@@ -184,9 +202,9 @@ export function DocumentActions() {
         <button
           type="button"
           onClick={() => setExportOpen((open) => !open)}
-          disabled={shapeCount === 0}
+          disabled={!hasArtwork}
           title={
-            shapeCount === 0
+            !hasArtwork
               ? "Draw something first"
               : "Download SVG, PNG, PDF or a .vectorpilot file"
           }

@@ -11,7 +11,7 @@ import { useEditorStore } from "@/lib/editor/store";
 import { useToastStore } from "@/lib/ui/toast";
 import {
   exportVectorPilotFile,
-  exportPdfFile,
+  exportPdfPagesFile,
   exportPngFile,
   exportSvgFile,
   type DownloadFormat,
@@ -26,9 +26,7 @@ function toast(message: string, tone: "success" | "error" | "info" = "info") {
 
 export function hasUnsavedChanges(): boolean {
   const state = useEditorStore.getState();
-  return (
-    state.shapes.length > 0 && state.revision !== state.savedRevision
-  );
+  return state.revision !== state.savedRevision;
 }
 
 export async function saveCurrentDocument(): Promise<boolean> {
@@ -48,6 +46,7 @@ export async function saveCurrentDocument(): Promise<boolean> {
         artboard: state.artboard,
         groups: state.groups,
         shapes: state.shapes,
+        pages: state.pages,
       }),
     });
 
@@ -143,7 +142,8 @@ export async function deleteSavedDocument(id: string): Promise<boolean> {
 }
 
 export async function downloadDesign(format: DownloadFormat): Promise<void> {
-  const { documentName, shapes, artboard, groups } = useEditorStore.getState();
+  const { documentName, shapes, artboard, pages } =
+    useEditorStore.getState();
 
   try {
     if (format === "svg") {
@@ -159,17 +159,23 @@ export async function downloadDesign(format: DownloadFormat): Promise<void> {
     }
 
     if (format === "pdf") {
-      const filename = await exportPdfFile(documentName, shapes, artboard);
-      toast(`Downloaded ${filename}`, "success");
+      const filename = await exportPdfPagesFile(
+        documentName,
+        pages.map((page) => ({
+          shapes: page.shapes,
+          artboard: page.artboard,
+        })),
+      );
+      toast(
+        `Downloaded ${filename} (${pages.length} ${
+          pages.length === 1 ? "page" : "pages"
+        })`,
+        "success",
+      );
       return;
     }
 
-    const filename = exportVectorPilotFile(
-      documentName,
-      shapes,
-      artboard,
-      groups,
-    );
+    const filename = exportVectorPilotFile(documentName, pages);
     toast(`Downloaded ${filename}`, "success");
   } catch (error) {
     toast(
@@ -186,7 +192,9 @@ export async function importFromSystem(file: File): Promise<boolean> {
     const imported = await importDesignFile(file, state.artboard);
     state.loadImported(imported);
     toast(
-      imported.warnings[0] ?? `Imported “${imported.name}”`,
+      imported.warnings[0] ??
+        imported.summary ??
+        `Imported “${imported.name}”`,
       imported.warnings.length > 0 ? "info" : "success",
     );
     return true;

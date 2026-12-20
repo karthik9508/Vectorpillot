@@ -2,7 +2,10 @@
 
 import { useEffect, type MouseEvent as ReactMouseEvent } from "react";
 import type { AuthUser } from "@/lib/auth/types";
-import { saveCurrentDocument } from "@/lib/documents/actions";
+import {
+  hasUnsavedChanges,
+  saveCurrentDocument,
+} from "@/lib/documents/actions";
 import { useEditorStore } from "@/lib/editor/store";
 import { useContextMenuStore } from "@/lib/ui/context-menu";
 import { useUiStore } from "@/lib/ui/store";
@@ -67,8 +70,7 @@ export function EditorShell({ user }: { user: AuthUser }) {
 function useUnsavedWarning() {
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      const state = useEditorStore.getState();
-      if (state.shapes.length > 0 && state.revision !== state.savedRevision) {
+      if (hasUnsavedChanges()) {
         event.preventDefault();
         event.returnValue = "";
       }

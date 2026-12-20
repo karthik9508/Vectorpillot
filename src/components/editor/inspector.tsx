@@ -84,6 +84,7 @@ import type {
 } from "@/lib/editor/types";
 import { useContextMenuStore } from "@/lib/ui/context-menu";
 import { useUiStore } from "@/lib/ui/store";
+import { PagesPanel } from "./pages-panel";
 
 const SHAPE_ICONS: Record<ShapeType, LucideIcon> = {
   rect: Square,
@@ -157,6 +158,7 @@ export function Inspector() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+        <PagesPanel />
         {single ? (
           <PropertiesPanel shape={single} />
         ) : multiple ? (

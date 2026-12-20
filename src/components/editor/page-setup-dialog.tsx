@@ -196,8 +196,8 @@ function DialogBody() {
                 Page setup
               </h2>
               <p className="mt-0.5 text-[11px] text-zinc-500">
-                Pick a preset or set a custom page size. Choose a unit, then enter
-                the width and height in that unit.
+                Pick a preset or set a custom page size for the current page.
+                Choose a unit, then enter the width and height in that unit.
               </p>
             </div>
           </div>
@@ -349,7 +349,8 @@ function DialogBody() {
 
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/5 px-4 py-3">
           <p className="text-[10px] text-zinc-600">
-            Layers keep their positions. Page size changes can be undone.
+            Layers keep their positions. Page size changes apply to this page
+            and can be undone.
           </p>
           <div className="flex items-center gap-2">
             <button

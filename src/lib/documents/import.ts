@@ -1,16 +1,20 @@
-import { createImageShape } from "@/lib/editor/factories";
+import { createImageShape, newId } from "@/lib/editor/factories";
 import { MAX_PAGE_SIZE, MIN_PAGE_SIZE } from "@/lib/editor/page-presets";
-import type { Artboard, Group, Shape } from "@/lib/editor/types";
-import { isPdfFile, readPdfFirstPage } from "./import-pdf";
+import type { Artboard, Group, Page, Shape } from "@/lib/editor/types";
+import { isPdfFile, readPdfPages } from "./import-pdf";
 import { parseSvgArtwork } from "./import-svg";
-import { parseVectorPilotFile } from "./model";
+import { MAX_PAGES, parseVectorPilotFile } from "./model";
 
 export type ImportedDocument = {
   name: string;
   artboard: Artboard;
   groups: Group[];
   shapes: Shape[];
+  /** Present when the source had more than one page (or a page list). */
+  pages?: Page[];
   warnings: string[];
+  /** Positive note shown when the import succeeded with more than one page. */
+  summary?: string;
 };
 
 function fileNameToTitle(name: string): string {
@@ -34,8 +38,8 @@ function pdfPageToArtboard(width: number, height: number): Artboard {
 /**
  * Reads a file chosen with the system file picker. SVGs are converted to
  * editor shapes; `.vectorpilot`/`.json` documents (plus legacy `.coral`) are
- * validated and restored; PDFs import their first page as a full-page image
- * layer and adopt the PDF page size.
+ * validated and restored; each PDF page imports as its own page holding a
+ * full-page image layer and using the PDF page size.
  */
 export async function importDesignFile(
   file: File,
@@ -44,31 +48,56 @@ export async function importDesignFile(
   const fallbackName = fileNameToTitle(file.name);
 
   if (isPdfFile(file)) {
-    const page = await readPdfFirstPage(file);
-    const nextArtboard = pdfPageToArtboard(page.pageWidth, page.pageHeight);
-    const image = createImageShape(
-      { src: page.dataUrl, width: page.width, height: page.height },
-      nextArtboard,
-      fallbackName,
-    );
+    const pdf = await readPdfPages(file, { maxPages: MAX_PAGES });
+    const pages: Page[] = pdf.pages.map((pdfPage, index) => {
+      const nextArtboard = pdfPageToArtboard(
+        pdfPage.pageWidth,
+        pdfPage.pageHeight,
+      );
+      const image = createImageShape(
+        { src: pdfPage.dataUrl, width: pdfPage.width, height: pdfPage.height },
+        nextArtboard,
+        pdf.pages.length > 1
+          ? `${fallbackName} · Page ${index + 1}`
+          : fallbackName,
+      );
+
+      return {
+        id: newId(),
+        name: `Page ${index + 1}`,
+        artboard: nextArtboard,
+        groups: [],
+        shapes: [
+          {
+            ...image,
+            x: 0,
+            y: 0,
+            width: nextArtboard.width,
+            height: nextArtboard.height,
+          },
+        ],
+      };
+    });
+    if (pages.length === 0) {
+      throw new Error("This PDF has no pages to import.");
+    }
+    const primary = pages[0];
 
     return {
       name: fallbackName,
-      artboard: nextArtboard,
-      groups: [],
-      shapes: [
-        {
-          ...image,
-          x: 0,
-          y: 0,
-          width: nextArtboard.width,
-          height: nextArtboard.height,
-        },
-      ],
-      warnings:
-        page.pageCount > 1
-          ? [`Imported page 1 of ${page.pageCount} from this PDF.`]
-          : [],
+      artboard: primary.artboard,
+      groups: primary.groups,
+      shapes: primary.shapes,
+      pages,
+      warnings: pdf.truncated
+        ? [
+            `Imported the first ${pages.length} of ${pdf.pageCount} pages from this PDF (up to ${MAX_PAGES} pages).`,
+          ]
+        : [],
+      summary:
+        pages.length > 1
+          ? `Imported ${pages.length} pages from this PDF`
+          : undefined,
     };
   }
 
@@ -117,6 +146,11 @@ export async function importDesignFile(
     artboard: document.artboard,
     groups: document.groups,
     shapes: document.shapes,
+    pages: document.pages,
     warnings: [],
+    summary:
+      document.pages.length > 1
+        ? `Imported ${document.pages.length} pages`
+        : undefined,
   };
 }

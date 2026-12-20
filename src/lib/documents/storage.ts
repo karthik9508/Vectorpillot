@@ -2,17 +2,26 @@
  * Supabase Postgres document storage for the VectorPilot API.
  *
  * Documents live in the `public.documents` table (see
- * `supabase/migrations/0001_vectorpilot_documents.sql`). Every query carries
- * the signed-in account's id and the table's row-level security policies also
- * enforce `owner_id = auth.uid()`, so one account can never read, overwrite or
- * delete another account's work. The authenticated Supabase client is created
- * per request by the route handler and passed in.
+ * `supabase/migrations/0001_vectorpilot_documents.sql` and `0002_...`). Every
+ * query carries the signed-in account's id and the table's row-level security
+ * policies also enforce `owner_id = auth.uid()`, so one account can never read,
+ * overwrite or delete another account's work. The authenticated Supabase
+ * client is created per request by the route handler and passed in.
+ *
+ * Multi-page documents keep their page list in the optional `pages` column.
+ * If a deployment has not applied that migration yet, the same data is stored
+ * inside the artboard JSONB object as `_pages` so saves keep working.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Artboard, Group, Shape } from "@/lib/editor/types";
+import { newId } from "@/lib/editor/factories";
+import type { Artboard, Group, Page, Shape } from "@/lib/editor/types";
 import {
   DOCUMENT_VERSION,
+  sanitizeArtboard,
+  sanitizeGroups,
+  sanitizePages,
+  sanitizeShapes,
   type DocumentInput,
   type DocumentSummary,
   type VectorPilotDocument,
@@ -22,13 +31,21 @@ const TABLE = "documents";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+type StoredArtboard = Artboard & {
+  /** Lightweight page count for document lists. */
+  pageCount?: number;
+  /** Legacy storage fallback when the `pages` column is unavailable. */
+  _pages?: unknown;
+};
+
 type DocumentRow = {
   id: string;
   owner_id: string;
   name: string;
-  artboard: Artboard;
+  artboard: StoredArtboard;
   groups: Group[] | null;
   shapes: Shape[] | null;
+  pages?: unknown;
   shape_count: number | null;
   version: number | null;
   created_at: string;
@@ -43,37 +60,73 @@ type SummaryRow = Pick<
 type DocumentWrite = {
   version: number;
   name: string;
-  artboard: Artboard;
+  artboard: StoredArtboard;
   groups: Group[];
   shapes: Shape[];
   shape_count: number;
   updated_at: string;
+  pages?: Page[];
 };
+
+/** Cached once a deployment reports whether the `pages` column exists. */
+let pagesColumnAvailable: boolean | null = null;
 
 function isUuid(value: string): boolean {
   return UUID_PATTERN.test(value);
 }
 
+function resolvePages(row: DocumentRow): Page[] {
+  const storedPages =
+    Array.isArray(row.pages) && row.pages.length > 0
+      ? row.pages
+      : Array.isArray(row.artboard?._pages) && row.artboard._pages.length > 0
+        ? row.artboard._pages
+        : null;
+
+  if (storedPages) {
+    const pages = sanitizePages(storedPages);
+    if (pages.length > 0) return pages;
+  }
+
+  const artboard = sanitizeArtboard(row.artboard);
+  const groups = sanitizeGroups(row.groups ?? []);
+  const groupIds = new Set(groups.map((group) => group.id));
+  const shapes = sanitizeShapes(row.shapes ?? [], groupIds);
+
+  return [{ id: newId(), name: "Page 1", artboard, groups, shapes }];
+}
+
 function mapRow(row: DocumentRow): VectorPilotDocument {
+  const pages = resolvePages(row);
+  const primary = pages[0];
+
   return {
     version: row.version ?? DOCUMENT_VERSION,
     id: row.id,
     ownerId: row.owner_id,
     name: row.name,
-    artboard: row.artboard,
-    groups: row.groups ?? [],
-    shapes: row.shapes ?? [],
+    artboard: primary.artboard,
+    groups: primary.groups,
+    shapes: primary.shapes,
+    pages,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
 function mapSummary(row: SummaryRow): DocumentSummary {
+  const rawCount = row.artboard?.pageCount;
+  const pageCount =
+    typeof rawCount === "number" && Number.isFinite(rawCount)
+      ? Math.max(1, Math.floor(rawCount))
+      : 1;
+
   return {
     id: row.id,
     name: row.name,
-    artboard: row.artboard,
+    artboard: sanitizeArtboard(row.artboard),
     shapeCount: row.shape_count ?? 0,
+    pageCount,
     updatedAt: row.updated_at,
   };
 }
@@ -112,27 +165,67 @@ export async function getDocument(
   return data ? mapRow(data as DocumentRow) : null;
 }
 
-/**
- * Creates a document or updates an existing one. Returns null when a supplied
- * id already belongs to another account (or is not a valid document id), so a
- * guessed id can never overwrite someone else's work.
- */
-export async function saveDocument(
+function buildWrite(
+  input: DocumentInput,
+  now: string,
+  includePagesColumn: boolean,
+): DocumentWrite {
+  const pages = input.pages.length > 0 ? input.pages : [];
+  const primary = pages[0];
+
+  if (!primary) {
+    return {
+      version: DOCUMENT_VERSION,
+      name: input.name,
+      artboard: input.artboard,
+      groups: input.groups,
+      shapes: input.shapes,
+      shape_count: input.shapes.length,
+      updated_at: now,
+      ...(includePagesColumn ? { pages } : {}),
+    };
+  }
+
+  const artboard: StoredArtboard = { ...primary.artboard };
+  if (pages.length > 1) artboard.pageCount = pages.length;
+  if (!includePagesColumn && pages.length > 1) artboard._pages = pages;
+
+  return {
+    version: DOCUMENT_VERSION,
+    name: input.name,
+    artboard,
+    groups: primary.groups,
+    shapes: primary.shapes,
+    shape_count: pages.reduce(
+      (total, page) => total + page.shapes.length,
+      0,
+    ),
+    updated_at: now,
+    ...(includePagesColumn ? { pages } : {}),
+  };
+}
+
+function isMissingPagesColumn(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as {
+    code?: unknown;
+    message?: unknown;
+    details?: unknown;
+  };
+  const code = typeof candidate.code === "string" ? candidate.code : "";
+  if (code !== "42703" && code !== "PGRST204") return false;
+
+  return /pages/i.test(
+    `${candidate.message ?? ""} ${candidate.details ?? ""}`,
+  );
+}
+
+async function persistWrite(
   client: SupabaseClient,
   ownerId: string,
   input: DocumentInput,
+  write: DocumentWrite,
 ): Promise<VectorPilotDocument | null> {
-  const now = new Date().toISOString();
-  const write: DocumentWrite = {
-    version: DOCUMENT_VERSION,
-    name: input.name,
-    artboard: input.artboard,
-    groups: input.groups,
-    shapes: input.shapes,
-    shape_count: input.shapes.length,
-    updated_at: now,
-  };
-
   if (input.id !== undefined) {
     if (!isUuid(input.id)) return null;
 
@@ -171,6 +264,42 @@ export async function saveDocument(
 
   if (insertError) throw insertError;
   return mapRow(created as DocumentRow);
+}
+
+/**
+ * Creates a document or updates an existing one. Returns null when a supplied
+ * id already belongs to another account (or is not a valid document id), so a
+ * guessed id can never overwrite someone else's work.
+ */
+export async function saveDocument(
+  client: SupabaseClient,
+  ownerId: string,
+  input: DocumentInput,
+): Promise<VectorPilotDocument | null> {
+  const now = new Date().toISOString();
+
+  if (pagesColumnAvailable !== false) {
+    try {
+      const saved = await persistWrite(
+        client,
+        ownerId,
+        input,
+        buildWrite(input, now, true),
+      );
+      pagesColumnAvailable = true;
+      return saved;
+    } catch (error) {
+      if (!isMissingPagesColumn(error)) throw error;
+      pagesColumnAvailable = false;
+    }
+  }
+
+  return persistWrite(
+    client,
+    ownerId,
+    input,
+    buildWrite(input, now, false),
+  );
 }
 
 /** Deletes one document owned by the signed-in account. */

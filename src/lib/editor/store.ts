@@ -29,6 +29,7 @@ import type {
   Artboard,
   DocumentSnapshot,
   Group,
+  Page,
   Point,
   Shape,
   ShapePatch,
@@ -38,6 +39,7 @@ import type {
 
 const HISTORY_LIMIT = 60;
 const FIT_PADDING = 96;
+const MAX_PAGES = 100;
 
 type ViewportSize = {
   width: number;
@@ -58,6 +60,8 @@ export type StoredDocument = {
   /** Optional so documents saved before groups existed still load. */
   groups?: Group[];
   shapes: Shape[];
+  /** Optional so single-page documents still load. */
+  pages?: Page[];
   updatedAt: string;
 };
 
@@ -67,6 +71,9 @@ export type EditorState = {
   groups: Group[];
   selectedIds: string[];
   artboard: Artboard;
+  /** Every page in the document, in order, including the active page. */
+  pages: Page[];
+  activePageId: string;
   viewport: Viewport;
   viewportSize: ViewportSize;
   viewportTouched: boolean;
@@ -114,6 +121,12 @@ export type EditorState = {
   distributeSelected: (axis: DistributeAxis) => void;
   setArtboardSize: (width: number, height: number) => void;
   setArtboardBackground: (background: string) => void;
+  setActivePage: (id: string) => void;
+  addPage: () => void;
+  duplicatePage: (id?: string) => void;
+  deletePage: (id?: string) => boolean;
+  renamePage: (id: string, name: string) => void;
+  movePage: (id: string, direction: -1 | 1) => void;
   toggleSnapping: () => void;
   setCanvasTheme: (theme: CanvasTheme) => void;
   setUnit: (unit: Unit) => void;
@@ -143,6 +156,7 @@ export type EditorState = {
     artboard: Artboard;
     groups?: Group[];
     shapes: Shape[];
+    pages?: Page[];
   }) => void;
   newDocument: () => void;
   detachDocument: () => void;
@@ -163,6 +177,21 @@ const artboard: Artboard = {
   height: 800,
   background: "#ffffff",
 };
+
+function createBlankPage(
+  name: string,
+  pageArtboard: Artboard = artboard,
+): Page {
+  return {
+    id: newId(),
+    name,
+    artboard: { ...pageArtboard },
+    groups: [],
+    shapes: [],
+  };
+}
+
+const initialPage = createBlankPage("Page 1");
 
 /** Drops group ids that no longer reference a known group. */
 function withoutGroupId(shape: Shape): Shape {
@@ -220,6 +249,52 @@ function uniqueGroupName(groups: Group[], base: string): string {
   let index = 2;
   while (names.has(`${base} ${index}`)) index += 1;
   return `${base} ${index}`;
+}
+
+function nextPageName(pages: Page[], base?: string): string {
+  const names = new Set(pages.map((page) => page.name.toLowerCase()));
+  if (base) {
+    const trimmed = base.trim().slice(0, 72) || "Page";
+    if (!names.has(trimmed.toLowerCase())) return trimmed;
+
+    let index = 2;
+    while (names.has(`${trimmed} ${index}`.toLowerCase())) index += 1;
+    return `${trimmed} ${index}`;
+  }
+
+  let index = 1;
+  while (names.has(`page ${index}`)) index += 1;
+  return `Page ${index}`;
+}
+
+function normalizePage(page: Page, index: number): Page {
+  const groups = page.groups ?? [];
+  return {
+    id: page.id || newId(),
+    name: page.name?.trim() || `Page ${index + 1}`,
+    artboard: page.artboard,
+    groups,
+    shapes: normalizeShapes(page.shapes ?? [], groups),
+  };
+}
+
+function normalizePages(pages: Page[]): Page[] {
+  return pages.map(normalizePage);
+}
+
+function pageSnapshot(
+  state: Pick<
+    EditorState,
+    "shapes" | "groups" | "artboard" | "pages" | "activePageId"
+  >,
+): DocumentSnapshot {
+  return {
+    shapes: state.shapes,
+    groups: state.groups,
+    artboard: state.artboard,
+    pages: state.pages,
+    activePageId: state.activePageId,
+  };
 }
 
 const PASTE_OFFSET = 24;
@@ -341,7 +416,45 @@ function reorderShapes(
   return next;
 }
 
-export const useEditorStore = create<EditorState>()((set, get) => {
+export const useEditorStore = create<EditorState>()((rawSet, get) => {
+  /**
+   * Keeps `pages` in sync whenever an action mutates the active page's shapes,
+   * groups or artboard. Page-switching actions provide `pages` themselves.
+   */
+  const set = (
+    partial:
+      | Partial<EditorState>
+      | ((state: EditorState) => Partial<EditorState>),
+  ) => {
+    rawSet((state) => {
+      const patch = typeof partial === "function" ? partial(state) : partial;
+      const switchingPage =
+        patch.activePageId !== undefined &&
+        patch.activePageId !== state.activePageId;
+
+      if (switchingPage) return patch;
+
+      if (
+        patch.shapes !== undefined ||
+        patch.groups !== undefined ||
+        patch.artboard !== undefined
+      ) {
+        const shapes = patch.shapes ?? state.shapes;
+        const groups = patch.groups ?? state.groups;
+        const pageArtboard = patch.artboard ?? state.artboard;
+        const pages = (patch.pages ?? state.pages).map((page) =>
+          page.id === state.activePageId
+            ? { ...page, shapes, groups, artboard: pageArtboard }
+            : page,
+        );
+
+        return { ...patch, pages };
+      }
+
+      return patch;
+    });
+  };
+
   let batchDepth = 0;
   let batchSnapshotTaken = false;
 
@@ -352,20 +465,17 @@ export const useEditorStore = create<EditorState>()((set, get) => {
   const checkpoint = () => {
     if (batchDepth > 0 && batchSnapshotTaken) return;
 
-    const { shapes, groups, artboard, past } = get();
+    const state = get();
+    const { pages, activePageId, past } = state;
     const last = past[past.length - 1];
 
-    if (
-      last?.shapes === shapes &&
-      last.groups === groups &&
-      last.artboard === artboard
-    ) {
+    if (last?.pages === pages && last.activePageId === activePageId) {
       if (batchDepth > 0) batchSnapshotTaken = true;
       return;
     }
 
     set({
-      past: [...past.slice(-(HISTORY_LIMIT - 1)), { shapes, groups, artboard }],
+      past: [...past.slice(-(HISTORY_LIMIT - 1)), pageSnapshot(state)],
       future: [],
     });
 
@@ -403,7 +513,9 @@ export const useEditorStore = create<EditorState>()((set, get) => {
     shapes: [],
     groups: [],
     selectedIds: [],
-    artboard,
+    artboard: initialPage.artboard,
+    pages: [initialPage],
+    activePageId: initialPage.id,
     viewport: { zoom: 1, x: 0, y: 0 },
     viewportSize: { width: 0, height: 0 },
     viewportTouched: false,
@@ -818,6 +930,155 @@ export const useEditorStore = create<EditorState>()((set, get) => {
       }));
     },
 
+    setActivePage: (id) => {
+      const state = get();
+      if (id === state.activePageId) return;
+      const page = state.pages.find((item) => item.id === id);
+      if (!page) return;
+
+      set({
+        activePageId: page.id,
+        shapes: page.shapes,
+        groups: page.groups,
+        artboard: page.artboard,
+        selectedIds: [],
+        cursor: null,
+        viewportTouched: false,
+      });
+      get().fitView(false);
+    },
+
+    addPage: () => {
+      const state = get();
+      if (state.pages.length >= MAX_PAGES) return;
+      state.checkpoint();
+
+      const page = createBlankPage(nextPageName(state.pages), state.artboard);
+      const pages = [...state.pages];
+      const index = pages.findIndex((item) => item.id === state.activePageId);
+      pages.splice(index >= 0 ? index + 1 : pages.length, 0, page);
+
+      set({
+        ...touched(state),
+        pages,
+        activePageId: page.id,
+        shapes: page.shapes,
+        groups: page.groups,
+        artboard: page.artboard,
+        selectedIds: [],
+        cursor: null,
+        viewportTouched: false,
+      });
+      get().fitView(false);
+    },
+
+    duplicatePage: (id) => {
+      const state = get();
+      if (state.pages.length >= MAX_PAGES) return;
+      const sourceId = id ?? state.activePageId;
+      const source = state.pages.find((page) => page.id === sourceId);
+      if (!source) return;
+
+      state.checkpoint();
+
+      const groupIdMap = new Map<string, string>();
+      const groups = source.groups.map((group) => {
+        const nextId = newId();
+        groupIdMap.set(group.id, nextId);
+        return { ...group, id: nextId };
+      });
+      const shapes = source.shapes.map((sourceShape) => {
+        const clone = structuredClone(sourceShape);
+        clone.id = newId();
+        if (clone.groupId) {
+          const mapped = groupIdMap.get(clone.groupId);
+          if (mapped) clone.groupId = mapped;
+          else delete clone.groupId;
+        }
+        return clone;
+      });
+
+      const page: Page = {
+        id: newId(),
+        name: nextPageName(state.pages, `${source.name} copy`),
+        artboard: { ...source.artboard },
+        groups,
+        shapes,
+      };
+      const pages = [...state.pages];
+      const index = pages.findIndex((item) => item.id === source.id);
+      pages.splice(index >= 0 ? index + 1 : pages.length, 0, page);
+
+      set({
+        ...touched(state),
+        pages,
+        activePageId: page.id,
+        shapes: page.shapes,
+        groups: page.groups,
+        artboard: page.artboard,
+        selectedIds: [],
+        cursor: null,
+        viewportTouched: false,
+      });
+      get().fitView(false);
+    },
+
+    deletePage: (id) => {
+      const state = get();
+      if (state.pages.length <= 1) return false;
+
+      const targetId = id ?? state.activePageId;
+      const index = state.pages.findIndex((page) => page.id === targetId);
+      if (index < 0) return false;
+
+      state.checkpoint();
+      const pages = state.pages.filter((page) => page.id !== targetId);
+
+      if (targetId !== state.activePageId) {
+        set({ ...touched(state), pages });
+        return true;
+      }
+
+      const next = pages[Math.min(index, pages.length - 1)];
+      set({
+        ...touched(state),
+        pages,
+        activePageId: next.id,
+        shapes: next.shapes,
+        groups: next.groups,
+        artboard: next.artboard,
+        selectedIds: [],
+        cursor: null,
+        viewportTouched: false,
+      });
+      get().fitView(false);
+      return true;
+    },
+
+    renamePage: (id, name) => {
+      const nextName = name.slice(0, 80);
+      const current = get().pages.find((page) => page.id === id);
+      if (!current || current.name === nextName) return;
+      set((state) => ({
+        ...touched(state),
+        pages: state.pages.map((page) =>
+          page.id === id ? { ...page, name: nextName } : page,
+        ),
+      }));
+    },
+
+    movePage: (id, direction) => {
+      const state = get();
+      const index = state.pages.findIndex((page) => page.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= state.pages.length) return;
+
+      state.checkpoint();
+      const pages = [...state.pages];
+      [pages[index], pages[target]] = [pages[target], pages[index]];
+      set({ ...touched(state), pages });
+    },
+
     toggleSnapping: () => set((state) => ({ snapping: !state.snapping })),
 
     setCanvasTheme: (canvasTheme) => {
@@ -841,57 +1102,85 @@ export const useEditorStore = create<EditorState>()((set, get) => {
     runHistoryBatch,
 
     undo: () => {
-      const { past, future, shapes, groups, artboard, selectedIds } = get();
+      const state = get();
+      const { past, future, selectedIds } = state;
       const previous = past[past.length - 1];
       if (!previous) return;
 
-      const nextSelectedIds = previous.shapes
+      const activeId = previous.pages.some(
+        (page) => page.id === state.activePageId,
+      )
+        ? state.activePageId
+        : previous.pages.some((page) => page.id === previous.activePageId)
+          ? previous.activePageId
+          : previous.pages[0]?.id;
+      const page =
+        previous.pages.find((item) => item.id === activeId) ??
+        previous.pages[0];
+      if (!page) return;
+
+      const nextSelectedIds = page.shapes
         .filter((shape) => selectedIds.includes(shape.id))
         .map((shape) => shape.id);
 
-      set((state) => ({
+      set({
         ...touched(state),
-        shapes: previous.shapes,
-        groups: previous.groups,
-        artboard: previous.artboard,
+        shapes: page.shapes,
+        groups: page.groups,
+        artboard: page.artboard,
+        pages: previous.pages,
+        activePageId: page.id,
         past: past.slice(0, -1),
-        future: [{ shapes, groups, artboard }, ...future].slice(
-          0,
-          HISTORY_LIMIT,
-        ),
+        future: [pageSnapshot(state), ...future].slice(0, HISTORY_LIMIT),
         selectedIds: nextSelectedIds,
-      }));
+      });
 
       if (
-        previous.artboard.width !== artboard.width ||
-        previous.artboard.height !== artboard.height
+        page.artboard.width !== state.artboard.width ||
+        page.artboard.height !== state.artboard.height ||
+        page.id !== state.activePageId
       ) {
         get().fitView(false);
       }
     },
 
     redo: () => {
-      const { past, future, shapes, groups, artboard, selectedIds } = get();
+      const state = get();
+      const { past, future, selectedIds } = state;
       const next = future[0];
       if (!next) return;
 
-      const nextSelectedIds = next.shapes
+      const activeId = next.pages.some(
+        (page) => page.id === state.activePageId,
+      )
+        ? state.activePageId
+        : next.pages.some((page) => page.id === next.activePageId)
+          ? next.activePageId
+          : next.pages[0]?.id;
+      const page =
+        next.pages.find((item) => item.id === activeId) ?? next.pages[0];
+      if (!page) return;
+
+      const nextSelectedIds = page.shapes
         .filter((shape) => selectedIds.includes(shape.id))
         .map((shape) => shape.id);
 
-      set((state) => ({
+      set({
         ...touched(state),
-        shapes: next.shapes,
-        groups: next.groups,
-        artboard: next.artboard,
-        past: [...past, { shapes, groups, artboard }].slice(-HISTORY_LIMIT),
+        shapes: page.shapes,
+        groups: page.groups,
+        artboard: page.artboard,
+        pages: next.pages,
+        activePageId: page.id,
+        past: [...past, pageSnapshot(state)].slice(-HISTORY_LIMIT),
         future: future.slice(1),
         selectedIds: nextSelectedIds,
-      }));
+      });
 
       if (
-        next.artboard.width !== artboard.width ||
-        next.artboard.height !== artboard.height
+        page.artboard.width !== state.artboard.width ||
+        page.artboard.height !== state.artboard.height ||
+        page.id !== state.activePageId
       ) {
         get().fitView(false);
       }
@@ -914,15 +1203,29 @@ export const useEditorStore = create<EditorState>()((set, get) => {
     failSave: () => set({ saveState: "error" }),
 
     loadDocument: (document) => {
-      const groups = document.groups ?? [];
-      const shapes = normalizeShapes(document.shapes, groups);
+      const rawPages =
+        document.pages && document.pages.length > 0
+          ? document.pages
+          : [
+              {
+                id: newId(),
+                name: "Page 1",
+                artboard: document.artboard,
+                groups: document.groups ?? [],
+                shapes: document.shapes,
+              },
+            ];
+      const pages = normalizePages(rawPages);
+      const primary = pages[0];
 
       set({
         documentId: document.id,
         documentName: document.name,
-        artboard: document.artboard,
-        groups,
-        shapes,
+        artboard: primary.artboard,
+        groups: primary.groups,
+        shapes: primary.shapes,
+        pages,
+        activePageId: primary.id,
         selectedIds: [],
         past: [],
         future: [],
@@ -936,15 +1239,29 @@ export const useEditorStore = create<EditorState>()((set, get) => {
     },
 
     loadImported: (document) => {
-      const groups = document.groups ?? [];
-      const shapes = normalizeShapes(document.shapes, groups);
+      const rawPages =
+        document.pages && document.pages.length > 0
+          ? document.pages
+          : [
+              {
+                id: newId(),
+                name: "Page 1",
+                artboard: document.artboard,
+                groups: document.groups ?? [],
+                shapes: document.shapes,
+              },
+            ];
+      const pages = normalizePages(rawPages);
+      const primary = pages[0];
 
       set({
         documentId: null,
         documentName: document.name,
-        artboard: document.artboard,
-        groups,
-        shapes,
+        artboard: primary.artboard,
+        groups: primary.groups,
+        shapes: primary.shapes,
+        pages,
+        activePageId: primary.id,
         selectedIds: [],
         past: [],
         future: [],
@@ -958,12 +1275,15 @@ export const useEditorStore = create<EditorState>()((set, get) => {
     },
 
     newDocument: () => {
+      const page = createBlankPage("Page 1", artboard);
       set({
         documentId: null,
         documentName: "Untitled canvas",
-        artboard,
-        groups: [],
-        shapes: [],
+        artboard: page.artboard,
+        groups: page.groups,
+        shapes: page.shapes,
+        pages: [page],
+        activePageId: page.id,
         selectedIds: [],
         past: [],
         future: [],

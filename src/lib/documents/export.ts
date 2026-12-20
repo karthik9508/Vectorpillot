@@ -3,7 +3,7 @@
  */
 
 import { buildSvgDocument } from "@/lib/editor/svg";
-import type { Artboard, Group, Shape } from "@/lib/editor/types";
+import type { Artboard, Page, Shape } from "@/lib/editor/types";
 import { DOCUMENT_VERSION } from "./model";
 import { buildPdfDocumentBlob, type PdfPage } from "./pdf";
 
@@ -120,18 +120,24 @@ export async function exportPdfPagesFile(
 
 export function exportVectorPilotFile(
   name: string,
-  shapes: Shape[],
-  artboard: Artboard,
-  groups: Group[],
+  pages: Page[],
 ): string {
   const filename = `${slugify(name)}.vectorpilot`;
+  const primary = pages[0] ?? {
+    artboard: { width: 1200, height: 800, background: "#ffffff" },
+    groups: [],
+    shapes: [],
+  };
+  // Top-level fields mirror the first page so older VectorPilot builds can
+  // still open the file, while `pages` preserves the whole workspace.
   const file = {
     app: "vectorpilot" as const,
     version: DOCUMENT_VERSION,
     name,
-    artboard,
-    groups,
-    shapes,
+    artboard: primary.artboard,
+    groups: primary.groups,
+    shapes: primary.shapes,
+    pages,
     savedAt: new Date().toISOString(),
   };
 

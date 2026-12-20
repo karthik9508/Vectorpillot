@@ -57,7 +57,7 @@ const FEATURES = [
   {
     icon: Printer,
     title: "Ready for print and screen",
-    copy: "Work with page presets, generate bulk variable-data code sheets and download SVG, 2× PNG, PDF or .vectorpilot files.",
+    copy: "Build multi-page documents with page presets, import every page of a PDF, generate bulk variable-data code sheets and download SVG, 2× PNG, PDF or .vectorpilot files.",
     accent: "from-violet-400/15 to-transparent",
   },
   {
@@ -640,6 +640,7 @@ export default function LandingPage() {
               { icon: LayoutGrid, label: "Bulk code sheets" },
               { icon: Type, label: "Editable text" },
               { icon: ImageIcon, label: "Image layers" },
+              { icon: LayoutGrid, label: "Multi-page documents" },
               { icon: FileText, label: "PDF import & export" },
               { icon: Braces, label: ".vectorpilot files" },
             ].map((chip) => {

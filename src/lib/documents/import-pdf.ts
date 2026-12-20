@@ -1,12 +1,16 @@
 /**
  * PDF import helpers.
  *
- * PDFs are rendered with PDF.js and the first page is embedded as a PNG image
- * layer. VectorPilot does not reinterpret arbitrary PDF drawing operators as
- * editable shapes, so rasterizing keeps the import predictable and offline.
+ * PDFs are rendered with PDF.js and each page is embedded as a PNG image
+ * layer on its own VectorPilot page. VectorPilot does not reinterpret
+ * arbitrary PDF drawing operators as editable shapes, so rasterizing keeps
+ * the import predictable and offline.
  */
 
+import type { PDFPageProxy } from "pdfjs-dist";
+
 export const MAX_PDF_BYTES = 25 * 1024 * 1024;
+export const MAX_PDF_PAGES = 100;
 const MAX_PDF_DIMENSION = 2048;
 const TARGET_PDF_DIMENSION = 1600;
 
@@ -17,7 +21,13 @@ export type PdfPageImage = {
   /** Page size in PDF points (72 DPI). */
   pageWidth: number;
   pageHeight: number;
+};
+
+export type PdfDocumentImages = {
+  pages: PdfPageImage[];
+  /** Total pages in the source PDF, including any beyond the import limit. */
   pageCount: number;
+  truncated: boolean;
 };
 
 /** True for files that should be treated as PDF documents. */
@@ -48,51 +58,27 @@ function isPasswordError(error: unknown): boolean {
   );
 }
 
-/**
- * Renders the first page of a PDF to a PNG data URL. The returned page size is
- * in PDF points so callers can map it to artboard pixels at 96 DPI.
- */
-export async function readPdfFirstPage(file: File): Promise<PdfPageImage> {
-  if (!isPdfFile(file)) {
-    throw new Error("Choose a PDF file.");
-  }
+/** Renders one PDF page to a PNG data URL while it can still be disposed. */
+async function renderPdfPage(page: PDFPageProxy): Promise<PdfPageImage> {
+  const pageSize = page.getViewport({ scale: 1 });
+  const longestSide = Math.max(pageSize.width, pageSize.height, 1);
+  const scale = Math.min(
+    MAX_PDF_DIMENSION / longestSide,
+    Math.max(1, TARGET_PDF_DIMENSION / longestSide),
+  );
+  const viewport = page.getViewport({ scale });
 
-  if (file.size > MAX_PDF_BYTES) {
-    throw new Error(
-      `PDFs must be smaller than ${Math.round(MAX_PDF_BYTES / (1024 * 1024))} MB.`,
-    );
-  }
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(viewport.width));
+  canvas.height = Math.max(1, Math.round(viewport.height));
 
-  const pdfjs = await loadPdfjs();
-  let loadingTask: ReturnType<typeof pdfjs.getDocument> | null = null;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Canvas rendering is unavailable.");
+
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
 
   try {
-    const data = new Uint8Array(await file.arrayBuffer());
-    loadingTask = pdfjs.getDocument({
-      data,
-      useWorkerFetch: true,
-    });
-    const pdf = await loadingTask.promise;
-
-    const page = await pdf.getPage(1);
-    const pageSize = page.getViewport({ scale: 1 });
-    const longestSide = Math.max(pageSize.width, pageSize.height, 1);
-    const scale = Math.min(
-      MAX_PDF_DIMENSION / longestSide,
-      Math.max(1, TARGET_PDF_DIMENSION / longestSide),
-    );
-    const viewport = page.getViewport({ scale });
-
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(viewport.width));
-    canvas.height = Math.max(1, Math.round(viewport.height));
-
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Canvas rendering is unavailable.");
-
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "high";
-
     await page.render({
       canvas,
       viewport,
@@ -105,7 +91,68 @@ export async function readPdfFirstPage(file: File): Promise<PdfPageImage> {
       height: canvas.height,
       pageWidth: pageSize.width,
       pageHeight: pageSize.height,
-      pageCount: pdf.numPages,
+    };
+  } finally {
+    // Release the backing bitmap before rendering the next page.
+    canvas.width = 1;
+    canvas.height = 1;
+  }
+}
+
+/**
+ * Renders every page of a PDF (up to `maxPages`) to PNG data URLs. Page sizes
+ * are returned in PDF points so callers can map them to artboard pixels at
+ * 96 DPI.
+ */
+export async function readPdfPages(
+  file: File,
+  options: {
+    maxPages?: number;
+    onProgress?: (rendered: number, total: number) => void;
+  } = {},
+): Promise<PdfDocumentImages> {
+  if (!isPdfFile(file)) {
+    throw new Error("Choose a PDF file.");
+  }
+
+  if (file.size > MAX_PDF_BYTES) {
+    throw new Error(
+      `PDFs must be smaller than ${Math.round(MAX_PDF_BYTES / (1024 * 1024))} MB.`,
+    );
+  }
+
+  const maxPages = Math.max(
+    1,
+    Math.min(MAX_PDF_PAGES, Math.floor(options.maxPages ?? MAX_PDF_PAGES)),
+  );
+  const pdfjs = await loadPdfjs();
+  let loadingTask: ReturnType<typeof pdfjs.getDocument> | null = null;
+
+  try {
+    const data = new Uint8Array(await file.arrayBuffer());
+    loadingTask = pdfjs.getDocument({
+      data,
+      useWorkerFetch: true,
+    });
+    const pdf = await loadingTask.promise;
+    const pageCount = pdf.numPages;
+    const renderCount = Math.min(pageCount, maxPages);
+    const pages: PdfPageImage[] = [];
+
+    for (let pageNumber = 1; pageNumber <= renderCount; pageNumber += 1) {
+      const page = await pdf.getPage(pageNumber);
+      try {
+        pages.push(await renderPdfPage(page));
+      } finally {
+        page.cleanup();
+      }
+      options.onProgress?.(pageNumber, renderCount);
+    }
+
+    return {
+      pages,
+      pageCount,
+      truncated: pageCount > renderCount,
     };
   } catch (error) {
     if (isPasswordError(error)) {

@@ -32,6 +32,10 @@ export function StatusBar() {
   const cursor = useEditorStore((state) => state.cursor);
   const shapes = useEditorStore((state) => state.shapes);
   const shapeCount = shapes.length;
+  const activePageIndex = useEditorStore((state) =>
+    state.pages.findIndex((page) => page.id === state.activePageId),
+  );
+  const pageCount = useEditorStore((state) => state.pages.length);
   const selectedIds = useEditorStore((state) => state.selectedIds);
   const selectedShapes = useMemo(
     () => shapes.filter((shape) => selectedIds.includes(shape.id)),
@@ -85,6 +89,14 @@ export function StatusBar() {
         <span>
           {shapeCount} {shapeCount === 1 ? "layer" : "layers"}
         </span>
+        {pageCount > 1 && (
+          <>
+            <span className="h-3 w-px bg-white/10" />
+            <span className="shrink-0 tabular-nums text-zinc-400">
+              Page {activePageIndex + 1} of {pageCount}
+            </span>
+          </>
+        )}
         {selectedShapes.length > 1 ? (
           <>
             <span className="h-3 w-px bg-white/10" />

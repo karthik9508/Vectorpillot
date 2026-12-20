@@ -22,14 +22,16 @@ import { DEFAULT_TEXT_FONT } from "@/lib/editor/text";
 import type {
   Artboard,
   Group,
+  Page,
   PathNode,
   Shape,
   ShapeType,
   TextMode,
 } from "@/lib/editor/types";
 
-export const DOCUMENT_VERSION = 4;
+export const DOCUMENT_VERSION = 5;
 export const MAX_SHAPES = 10000;
+export const MAX_PAGES = 100;
 
 /** A document as stored by the VectorPilot API. */
 export type VectorPilotDocument = {
@@ -40,6 +42,7 @@ export type VectorPilotDocument = {
   artboard: Artboard;
   groups: Group[];
   shapes: Shape[];
+  pages: Page[];
   createdAt: string;
   updatedAt: string;
 };
@@ -50,6 +53,7 @@ export type DocumentSummary = {
   name: string;
   artboard: Artboard;
   shapeCount: number;
+  pageCount: number;
   updatedAt: string;
 };
 
@@ -60,6 +64,7 @@ export type DocumentInput = {
   artboard: Artboard;
   groups: Group[];
   shapes: Shape[];
+  pages: Page[];
 };
 
 /** Shape of a downloaded `.vectorpilot` file (legacy `.coral` accepted). */
@@ -70,6 +75,7 @@ export type VectorPilotFile = {
   artboard: Artboard;
   groups: Group[];
   shapes: Shape[];
+  pages?: Page[];
   savedAt?: string;
 };
 
@@ -449,6 +455,49 @@ export function sanitizeArtboard(value: unknown): Artboard {
   };
 }
 
+/** Validates a page list, ensuring every page has a unique id. */
+export function sanitizePages(value: unknown): Page[] {
+  if (!Array.isArray(value)) return [];
+
+  const pages: Page[] = [];
+  const seen = new Set<string>();
+
+  for (const item of value.slice(0, MAX_PAGES)) {
+    const source = asRecord(item);
+    if (!source) continue;
+
+    const idCandidate =
+      typeof source.id === "string" && source.id.trim().length > 0
+        ? source.id.trim().slice(0, 120)
+        : "";
+    let id = idCandidate || newId();
+    if (seen.has(id)) id = newId();
+    seen.add(id);
+
+    const groups = sanitizeGroups(source.groups);
+    const groupIds = new Set(groups.map((group) => group.id));
+
+    pages.push({
+      id,
+      name: stringValue(source.name, `Page ${pages.length + 1}`, 80),
+      artboard: sanitizeArtboard(source.artboard),
+      groups,
+      shapes: sanitizeShapes(source.shapes, groupIds),
+    });
+  }
+
+  return pages;
+}
+
+function pageFromParts(
+  artboard: Artboard,
+  groups: Group[],
+  shapes: Shape[],
+  name = "Page 1",
+): Page {
+  return { id: newId(), name, artboard, groups, shapes };
+}
+
 export type ParseResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: string };
@@ -467,22 +516,46 @@ export function parseDocumentInput(value: unknown): ParseResult<DocumentInput> {
     return { ok: false, error: "`groups` must be an array." };
   }
 
+  if (source.pages !== undefined && !Array.isArray(source.pages)) {
+    return { ok: false, error: "`pages` must be an array." };
+  }
+
+  if (Array.isArray(source.pages) && source.pages.length > MAX_PAGES) {
+    return {
+      ok: false,
+      error: `Documents support up to ${MAX_PAGES} pages.`,
+    };
+  }
+
   const id =
     typeof source.id === "string" && /^[0-9a-zA-Z-]{1,120}$/.test(source.id)
       ? source.id
       : undefined;
 
-  const groups = sanitizeGroups(source.groups);
-  const groupIds = new Set(groups.map((group) => group.id));
+  let pages = sanitizePages(source.pages);
+  if (pages.length === 0) {
+    const groups = sanitizeGroups(source.groups);
+    const groupIds = new Set(groups.map((group) => group.id));
+    pages = [
+      pageFromParts(
+        sanitizeArtboard(source.artboard),
+        groups,
+        sanitizeShapes(source.shapes, groupIds),
+      ),
+    ];
+  }
+
+  const primary = pages[0];
 
   return {
     ok: true,
     value: {
       id,
       name: stringValue(source.name, "Untitled canvas"),
-      artboard: sanitizeArtboard(source.artboard),
-      groups,
-      shapes: sanitizeShapes(source.shapes, groupIds),
+      artboard: primary.artboard,
+      groups: primary.groups,
+      shapes: primary.shapes,
+      pages,
     },
   };
 }
@@ -493,33 +566,46 @@ export function parseVectorPilotFile(value: unknown): {
   artboard: Artboard;
   groups: Group[];
   shapes: Shape[];
+  pages: Page[];
 } | null {
   const source = asRecord(value);
-  if (!source || !Array.isArray(source.shapes)) return null;
+  if (!source) return null;
 
-  const groups = sanitizeGroups(source.groups);
-  const groupIds = new Set(groups.map((group) => group.id));
-  const shapes: Shape[] = [];
-  source.shapes.slice(0, MAX_SHAPES).forEach((item, index) => {
-    const shape = sanitizeShape(item, {
-      keepId: false,
-      fallbackName: `Layer ${index + 1}`,
+  let pages = sanitizePages(source.pages);
+  if (pages.length === 0) {
+    if (!Array.isArray(source.shapes)) return null;
+
+    const groups = sanitizeGroups(source.groups);
+    const groupIds = new Set(groups.map((group) => group.id));
+    const shapes: Shape[] = [];
+    source.shapes.slice(0, MAX_SHAPES).forEach((item, index) => {
+      const shape = sanitizeShape(item, {
+        keepId: false,
+        fallbackName: `Layer ${index + 1}`,
+      });
+      if (!shape) return;
+
+      if (shape.groupId && !groupIds.has(shape.groupId)) {
+        shapes.push(stripGroupId(shape));
+        return;
+      }
+
+      shapes.push(shape);
     });
-    if (!shape) return;
 
-    if (shape.groupId && !groupIds.has(shape.groupId)) {
-      shapes.push(stripGroupId(shape));
-      return;
-    }
+    pages = [
+      pageFromParts(sanitizeArtboard(source.artboard), groups, shapes),
+    ];
+  }
 
-    shapes.push(shape);
-  });
+  const primary = pages[0];
 
   return {
     name: stringValue(source.name, "Imported design"),
-    artboard: sanitizeArtboard(source.artboard),
-    groups,
-    shapes,
+    artboard: primary.artboard,
+    groups: primary.groups,
+    shapes: primary.shapes,
+    pages,
   };
 }
 
@@ -530,7 +616,11 @@ export function toDocumentSummary(
     id: document.id,
     name: document.name,
     artboard: document.artboard,
-    shapeCount: document.shapes.length,
+    shapeCount: document.pages.reduce(
+      (total, page) => total + page.shapes.length,
+      0,
+    ),
+    pageCount: document.pages.length,
     updatedAt: document.updatedAt,
   };
 }

@@ -87,6 +87,12 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
     JSONB `artboard`/`groups`/`shapes`, `shape_count`, `version`, timestamps.
   - RLS enabled; `anon` revoked; `authenticated` granted CRUD.
   - Policies compare `(select auth.uid()) = owner_id`.
+- `supabase/migrations/0002_vectorpilot_pages.sql` adds an optional JSONB
+  `pages` column for multi-page documents. When that migration has not been
+  applied yet, `storage.ts` falls back to storing the page list inside the
+  `artboard` JSONB as `_pages` (and a `pageCount` hint for list summaries), so
+  saves keep working; apply the migration when possible and do not remove the
+  fallback from `storage.ts`/`resolvePages` without updating this note.
 - Apply migrations in the Supabase SQL Editor or with `supabase db push`. When
   changing the schema, add a new numbered migration instead of editing one that
   may already be applied, then update `src/lib/documents/storage.ts` and the
@@ -101,22 +107,27 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 
 - App-level documents use camelCase (`ownerId`, `createdAt`) and map to
   snake_case columns in `storage.ts`.
-- `DOCUMENT_VERSION` is 4. `parseDocumentInput()` in
+- `DOCUMENT_VERSION` is 5. `parseDocumentInput()` in
   `src/lib/documents/model.ts` validates and normalizes every payload
-  (limits: 10,000 shapes, 4,000 path nodes, 20,000 text characters, 32 MB image
-  data URLs, ±1,000,000 coordinates, 120-character names).
+  (limits: 10,000 shapes per page, 100 pages, 4,000 path nodes, 20,000 text
+  characters, 32 MB image data URLs, ±1,000,000 coordinates, 120-character
+  names). Top-level `artboard`/`groups`/`shapes` mirror the first page for
+  legacy clients while `pages` stores the full ordered page list.
 - Document ids are UUIDs in Postgres. Non-UUID ids and documents owned by another
   account return `404`; a duplicate id insert (`23505`) also maps to `404` so ids
   cannot be probed.
-- `shape_count` is derived from `shapes.length` on every save; keep it in sync
-  if the write path changes.
+- `shape_count` is derived from the sum of shapes across every page on each
+  save; keep it in sync if the write path changes.
 - `.vectorpilot` files and legacy `.coral` files share the `VectorPilotFile`
-  shape. Preserve both formats when changing document fields.
+  shape. Preserve both formats when changing document fields: `.vectorpilot`
+  writes `pages` plus first-page top-level fields, and legacy files without
+  `pages` load as one page.
 - System import accepts images, SVG, `.vectorpilot`/`.coral`/JSON and PDF.
   Raster images are added as image layers; SVG and VectorPilot documents replace
-  the canvas; PDFs render their first page with `pdfjs-dist` in
-  `import-pdf.ts` into a full-page PNG image layer and set the artboard to the
-  PDF page size at 96 DPI. Multi-page PDFs import page 1 with a notice.
+  the workspace; PDFs render every page with `pdfjs-dist` in `import-pdf.ts`
+  (up to 100 pages) into one page per PDF page holding a full-page PNG image
+  layer, with each page's artboard set to that PDF page size at 96 DPI. Extra
+  PDF pages beyond the limit import with a notice.
 - The legacy `.data/documents.json` file is no longer read at runtime. Leave it
   untouched; it can be imported into an existing account with the import script.
 
@@ -128,6 +139,15 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   Clicking a member selects the whole group; exports stay flat.
 - `src/lib/editor/store.ts` (Zustand) is the single source of truth for shapes,
   groups, selection, viewport, document metadata and history (60 steps).
+- Multi-page workspaces store an ordered `pages` list (each with its own
+  `artboard`, `groups`, `shapes` and name) plus `activePageId`. The store mirrors
+  the active page at top-level `shapes`/`groups`/`artboard`; its wrapped `set`
+  keeps `pages` synchronized on every mutation, and history snapshots include
+  the whole `pages` list. The Pages panel (`pages-panel.tsx`, rendered by
+  `inspector.tsx`) switches, adds, duplicates, reorders, renames and deletes
+  pages. SVG/PNG export the active
+  page; PDF and `.vectorpilot` export all pages; saved documents persist all
+  pages and `shape_count` sums every page.
 - Use `checkpoint()` before a single user-visible mutation, and
   `runHistoryBatch()` when one action mutates several times (AI apply, bulk code
   insert, page setup) so it undoes as one step.

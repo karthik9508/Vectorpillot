@@ -209,34 +209,42 @@ Postgres with row-level security.
   document title and a live saved/unsaved indicator
 - **Open** any saved document from the documents dialog (`Ctrl/⌘ O`), with
   delete support and per-document timestamps
+- **Pages panel** in the inspector manages multi-page documents: switch pages,
+  add, duplicate, reorder, rename and delete pages (up to 100 pages per
+  document). Each page has its own artboard size/background, layers and groups,
+  and page operations are undoable. Unsaved-change warnings include page edits
 - **Download** the design as:
-  - **SVG** — editable vector output
-  - **PNG** — 2× raster export (up to 4096 px)
-  - **PDF** — print-ready vector document at 72 DPI page size
-  - **.vectorpilot** — editable VectorPilot JSON document
+  - **SVG** — editable vector output of the current page
+  - **PNG** — 2× raster export of the current page (up to 4096 px)
+  - **PDF** — print-ready vector document with every page at 72 DPI
+  - **.vectorpilot** — editable VectorPilot JSON document with all pages
 - **Import** from your computer:
   - **Images** (PNG, JPEG, WebP, GIF, BMP, AVIF) are added as a layer on
     top of the current design. Large files are downscaled to 2048 px and
     re-encoded so documents stay compact; transparency is preserved.
   - `.vectorpilot` / `.json` VectorPilot documents (legacy `.coral` files also
-    import), restoring artboard and layers
-  - **PDF documents**: the first page is rendered with PDF.js as a full-page
-    image layer, replaces the canvas, and adopts the PDF page size (mapped to
-    96 DPI). Multi-page PDFs import page 1 with a notice; password-protected
-    PDFs are rejected with a clear message.
+    import), restoring pages, artboards and layers
+  - **PDF documents**: every page is rendered with PDF.js as a full-page image
+    layer on its own workspace page (up to 100 pages), replacing the current
+    document; each page adopts its PDF page size mapped to 96 DPI. Larger PDFs
+    import their first 100 pages with a notice; password-protected PDFs are
+    rejected with a clear message.
   - `.svg` artwork, converting `path`, `rect`, `circle`, `ellipse`, `line` and
     `text` elements (nested groups, transforms and inherited paint are baked into
     the shapes; path data supports moves, lines, cubic, smooth, quadratic and
     closed commands, while arcs and other unsupported elements are skipped
     with a notice)
-- Unsaved-change warnings when closing the tab or replacing the canvas
+- Unsaved-change warnings when closing the tab or replacing the workspace
 - Toast feedback for save, open, import, delete and download actions
 
 Saved documents live in the Supabase Postgres `public.documents` table, owned
 by the signed-in account and protected by row-level security (see
 `supabase/migrations/0001_vectorpilot_documents.sql`). The storage module in
 `src/lib/documents/storage.ts` maps between the table's JSONB columns and the
-shared document types.
+shared document types. Multi-page documents use the optional `pages` column
+added by `supabase/migrations/0002_vectorpilot_pages.sql`; until that migration
+is applied, the same page list is stored inside the `artboard` JSONB as
+`_pages` so saves keep working.
 
 ### Page setup (Stage 4)
 
@@ -258,10 +266,11 @@ shared document types.
 ## Getting started
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. Apply the database migration in
-   `supabase/migrations/0001_vectorpilot_documents.sql`: paste it into the
-   Supabase **SQL Editor** and run it, or use the Supabase CLI with
-   `supabase db push`.
+2. Apply the database migrations in `supabase/migrations/` in order
+   (`0001_vectorpilot_documents.sql`, then `0002_vectorpilot_pages.sql`): paste
+   them into the Supabase **SQL Editor** and run them, or use the Supabase CLI
+   with `supabase db push`. Multi-page saves also have a JSONB fallback, but
+   applying `0002` stores pages in the dedicated `pages` column.
 3. Copy `.env.example` to `.env.local` and add the values from **Project
    Settings → API**: `NEXT_PUBLIC_SUPABASE_URL` and
    `NEXT_PUBLIC_SUPABASE_ANON_KEY` (the anon or publishable key;
@@ -370,8 +379,9 @@ src/components/editor/
   tool-rail.tsx                     Tool switcher with grouped drawing menu
   canvas.tsx                        SVG canvas, pointer interactions, overlays
   context-menu.tsx                  Right-click menu (clipboard, ordering, canvas)
-  inspector.tsx                     Properties, layers, shortcuts reference
-  status-bar.tsx                    Tool, cursor, layer count, zoom controls
+  inspector.tsx                     Properties, pages, layers, shortcuts reference
+  pages-panel.tsx                   Page thumbnails, switching and page actions
+  status-bar.tsx                    Tool, cursor, page/layer count, zoom controls
 src/lib/editor/
   types.ts                          Shape / viewport / history types
   store.ts                          Zustand store (shapes, groups, selection, history)
@@ -410,7 +420,7 @@ src/lib/documents/
   pdf.ts                            Dependency-free vector PDF writer
   import.ts                         System file import entry point
   import-image.ts                   Raster images → data URLs
-  import-pdf.ts                     PDF first page → PNG image layer (PDF.js)
+  import-pdf.ts                     All PDF pages → PNG image layers (PDF.js)
   import-svg.ts                     SVG parser → editor shapes
 src/lib/ui/
   store.ts                          Dialog UI state
@@ -418,6 +428,7 @@ src/lib/ui/
   toast.ts                          Toast store
 supabase/migrations/
   0001_vectorpilot_documents.sql    documents table + RLS policies
+  0002_vectorpilot_pages.sql        optional JSONB pages column for multi-page documents
 scripts/
   import-local-documents.mjs        Legacy .data JSON → Supabase import
 ```

@@ -78,6 +78,18 @@ export type Artboard = {
 };
 
 /**
+ * A page in a multi-page document. Shapes and groups are page-local; the
+ * editor store mirrors the active page at the top level for existing tools.
+ */
+export type Page = {
+  id: string;
+  name: string;
+  artboard: Artboard;
+  groups: Group[];
+  shapes: Shape[];
+};
+
+/**
  * A named group. Membership lives on each shape as `groupId`, so the shape
  * array stays flat and every renderer can keep iterating in z-order.
  */
@@ -269,4 +281,6 @@ export type DocumentSnapshot = {
   groups: Group[];
   /** Page size is part of the document, so setup changes can be undone. */
   artboard: Artboard;
+  pages: Page[];
+  activePageId: string;
 };

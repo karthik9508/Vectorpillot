@@ -227,6 +227,8 @@ function DialogBody() {
                           {document.name}
                         </span>
                         <span className="mt-0.5 block truncate text-[10px] text-zinc-500">
+                          {document.pageCount}{" "}
+                          {document.pageCount === 1 ? "page" : "pages"} ·{" "}
                           {document.artboard.width} ×{" "}
                           {document.artboard.height} ·{" "}
                           {document.shapeCount}{" "}
