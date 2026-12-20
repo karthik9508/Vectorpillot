@@ -219,9 +219,16 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   one history batch.
 - The deterministic offline planner must keep working with no API key. Optional
   provider env: `VECTORPILOT_AI_API_KEY` (or `OPENAI_API_KEY`),
-  `VECTORPILOT_AI_BASE_URL` (default `https://api.openai.com/v1`),
-  `VECTORPILOT_AI_MODEL` (default `gpt-4o-mini`).
-- AI settings are server-only and are never stored in documents.
+  `VECTORPILOT_AI_BASE_URL` (default `https://api.openai.com/v1`; a full
+  `/chat/completions` URL is also accepted), `VECTORPILOT_AI_MODEL` (default
+  `gpt-4o-mini`).
+- The AI dialog defaults to auto-applying a generated plan to the workspace and
+  offers a toggle to review tasks first; both paths use the same sanitizer and
+  `applyAgentPlan` single history batch. Model failures fall back to the local
+  planner with `fallbackReason` shown in the dialog; the HTTP request retries
+  once with a minimal payload if a provider rejects JSON mode/temperature.
+- AI settings are server-only and are never stored in documents. Never send the
+  API key to the client or include it in error responses.
 - Adding an AI action means updating the action types, the sanitizer, the
   executor, the provider prompt/schema, and the offline planner.
 

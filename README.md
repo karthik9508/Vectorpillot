@@ -174,23 +174,27 @@ Postgres with row-level security.
 - Open the **AI design agent** from the toolbar **AI** button or the Document
   panel. Describe a poster, flyer, social post, story, banner, invitation, card
   or business card, or ask to edit the layers already on the canvas
-- The agent returns a reviewable plan of constrained editor actions before
-  anything changes: page size/background, create/update/move/duplicate/delete,
-  select, align, distribute, group/ungroup, QR/barcode creation and code edits
-- **Apply plan** runs the tasks through the normal editor store as editable
-  layers and records a single undo checkpoint (`Ctrl/⌘ Z` undoes the whole
-  plan). Each task reports whether it applied or why it was skipped or failed
+- The agent returns a plan of constrained editor actions: page
+  size/background, create/update/move/duplicate/delete, select, align,
+  distribute, group/ungroup, QR/barcode creation and code edits
+- **Generate design** plans the prompt and applies it to the workspace
+  immediately as normal editable layers with a single undo checkpoint (`Ctrl/⌘
+  Z` undoes the whole design). Turn off **Apply to workspace automatically** to
+  review the task list first and use **Apply plan**; each task reports whether
+  it applied or why it was skipped or failed
 - A deterministic offline planner is always available with no API key. It
   understands composite layouts plus commands such as `Add a red rectangle
   320x180 at 100, 120`, `Make the selected layers bold and white`, `Distribute
   the selected layers horizontally`, or `Add a QR code for https://vectorpilot.app`
 - **Optional model provider**: set `VECTORPILOT_AI_API_KEY` (or `OPENAI_API_KEY`)
   to route planning through an OpenAI-compatible `/chat/completions` endpoint.
-  `VECTORPILOT_AI_BASE_URL` defaults to `https://api.openai.com/v1` and
-  `VECTORPILOT_AI_MODEL` to `gpt-4o-mini`. The model is asked for the same JSON plan
-  and every action is re-validated by the shared sanitizer before it reaches
-  the editor; if the model is missing or fails, the built-in planner answers
-  instead with a visible note
+  `VECTORPILOT_AI_BASE_URL` defaults to `https://api.openai.com/v1` (a full
+  `/chat/completions` URL is also accepted) and `VECTORPILOT_AI_MODEL` to
+  `gpt-4o-mini`. The model is asked for the same JSON plan and every action is
+  re-validated by the shared sanitizer before it reaches the editor. If a
+  provider rejects JSON mode or `temperature`, the request is retried once with
+  a minimal payload; if the model is still unavailable or fails, the built-in
+  planner answers instead with a visible warning explaining why
 - Prompt with `Ctrl/⌘ Enter`; examples and recent prompts (stored locally under
   `vectorpilot:ai-history`) are shown in the dialog, along with the active planner
 
@@ -312,17 +316,20 @@ development. Add `http://localhost:3000` (and your production URL) under
 Authentication → URL Configuration when using email links.
 
 The AI design agent works offline with its built-in planner. To enable the
-optional OpenAI-compatible model provider, add these to `.env.local` (see
+OpenAI-compatible model provider, add these to `.env.local` (or `.env`, see
 `.env.example`):
 
 ```bash
 VECTORPILOT_AI_API_KEY=sk-...
-VECTORPILOT_AI_BASE_URL=https://api.openai.com/v1   # optional
+VECTORPILOT_AI_BASE_URL=https://api.openai.com/v1   # optional; full /chat/completions URL also works
 VECTORPILOT_AI_MODEL=gpt-4o-mini                    # optional
 ```
 
 `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_MODEL` are accepted as
-fallbacks. Restart `npm run dev` after changing environment variables.
+fallbacks. Other OpenAI-compatible providers work by changing the base URL and
+model (for example OpenRouter, Groq, Together, Ollama or a local gateway).
+Restart `npm run dev` after changing environment variables; the AI agent status
+pill should show `Model · <model>` instead of `Built-in local planner`.
 
 Documents saved by earlier versions in `.data/documents.json` can be copied into
 an existing Supabase Auth account. The import script needs the server-only

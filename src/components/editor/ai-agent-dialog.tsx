@@ -121,6 +121,8 @@ function DialogBody() {
     model: null,
   });
   const [fallback, setFallback] = useState(false);
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
+  const [autoApply, setAutoApply] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<AgentApplyOutcome | null>(null);
   const [history, setHistory] = useState<string[]>(() => readHistory());
@@ -176,6 +178,7 @@ function DialogBody() {
     setOutcome(null);
     setError(null);
     setFallback(false);
+    setFallbackReason(null);
   };
 
   const updatePrompt = (value: string) => {
@@ -194,6 +197,25 @@ function DialogBody() {
     writeHistory(next);
   };
 
+  const applyPlanTasks = (target: AgentPlan) => {
+    if (target.tasks.length === 0) return;
+    const result = applyAgentPlan(target);
+    setOutcome(result);
+    if (result.applied > 0 && result.failed === 0) {
+      pushToast(
+        `Applied ${result.applied} AI ${result.applied === 1 ? "task" : "tasks"}`,
+        "success",
+      );
+    } else if (result.applied > 0) {
+      pushToast(
+        `Applied ${result.applied} tasks, ${result.failed} failed`,
+        "info",
+      );
+    } else if (result.failed > 0) {
+      pushToast("The AI plan could not be applied", "error");
+    }
+  };
+
   const generate = async (rawPrompt?: string) => {
     const value = (rawPrompt ?? prompt).trim();
     if (!value || loading) return;
@@ -204,11 +226,13 @@ function DialogBody() {
 
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
+    const shouldAutoApply = autoApply;
     setLoading(true);
     setError(null);
     setOutcome(null);
     setPlan(null);
     setFallback(false);
+    setFallbackReason(null);
 
     const state = useEditorStore.getState();
     const context = buildAgentContext({
@@ -245,24 +269,34 @@ function DialogBody() {
       setPlan(data.plan);
       if (data.provider) setProvider(data.provider);
       setFallback(Boolean(data.fallback));
+      setFallbackReason(data.fallbackReason ?? null);
       rememberPrompt(value);
       if (data.plan.tasks.length === 0) {
         pushToast("No matching design tasks found", "info");
+      } else if (shouldAutoApply) {
+        applyPlanTasks(data.plan);
       }
     } catch {
       if (requestId !== requestIdRef.current) return;
       // Keep the agent useful even if the local API route is unreachable.
       const localPlan = createLocalPlan(value, context);
-      setPlan({
+      const fallbackPlan: AgentPlan = {
         ...localPlan,
         notes: [
           "The planner service was unreachable, so the built-in planner handled this request.",
           ...(localPlan.notes ?? []),
         ].slice(0, 6),
-      });
+      };
+      setPlan(fallbackPlan);
       setProvider({ mode: "local", model: null });
       setFallback(true);
+      setFallbackReason(
+        "Could not reach the planner service. Check that the server is running.",
+      );
       rememberPrompt(value);
+      if (shouldAutoApply && fallbackPlan.tasks.length > 0) {
+        applyPlanTasks(fallbackPlan);
+      }
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
@@ -270,21 +304,7 @@ function DialogBody() {
 
   const applyPlan = () => {
     if (!plan || plan.tasks.length === 0 || loading || outcome) return;
-    const result = applyAgentPlan(plan);
-    setOutcome(result);
-    if (result.applied > 0 && result.failed === 0) {
-      pushToast(
-        `Applied ${result.applied} AI ${result.applied === 1 ? "task" : "tasks"}`,
-        "success",
-      );
-    } else if (result.applied > 0) {
-      pushToast(
-        `Applied ${result.applied} tasks, ${result.failed} failed`,
-        "info",
-      );
-    } else if (result.failed > 0) {
-      pushToast("The AI plan could not be applied", "error");
-    }
+    applyPlanTasks(plan);
   };
 
   const applyExample = (example: string) => {
@@ -327,8 +347,9 @@ function DialogBody() {
                 AI design agent
               </h2>
               <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-500">
-                Describe a design or edit in plain language. Review the planned
-                tasks, then apply them as editable layers with one undo step.
+                Describe a design or edit in plain language. Generate editable
+                layers in the workspace, applied as one undo step; turn off
+                auto-apply to review tasks first.
               </p>
             </div>
           </div>
@@ -391,10 +412,22 @@ function DialogBody() {
             placeholder="e.g. Create a VectorPilot launch poster with the title “Launch Day”, a subtitle, a “Get started” button and a QR code for https://vectorpilot.app"
             className="mt-1.5 w-full resize-y rounded-xl border border-white/10 bg-[#0f1115] px-3 py-2.5 text-xs leading-relaxed text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-[#ff6b57]/50"
           />
-          <div className="mt-1.5 flex items-center justify-between gap-3 text-[10px] text-zinc-600">
-            <span>
-              Ctrl/⌘ + Enter to plan · {prompt.length}/{MAX_PROMPT_LENGTH}
-            </span>
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-600">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-zinc-400">
+                <input
+                  type="checkbox"
+                  checked={autoApply}
+                  onChange={(event) => setAutoApply(event.target.checked)}
+                  disabled={loading}
+                  className="size-3 accent-[#ff6b57]"
+                />
+                Apply to workspace automatically
+              </label>
+              <span>
+                Ctrl/⌘ + Enter · {prompt.length}/{MAX_PROMPT_LENGTH}
+              </span>
+            </div>
             <button
               type="button"
               disabled={!prompt.trim() || loading}
@@ -406,7 +439,17 @@ function DialogBody() {
               ) : (
                 <Sparkles className="size-3.5" strokeWidth={2} />
               )}
-              {loading ? "Planning…" : plan ? "Re-plan" : "Plan tasks"}
+              {loading
+                ? autoApply
+                  ? "Generating…"
+                  : "Planning…"
+                : autoApply
+                  ? plan
+                    ? "Regenerate"
+                    : "Generate design"
+                  : plan
+                    ? "Re-plan"
+                    : "Plan tasks"}
             </button>
           </div>
 
@@ -414,6 +457,16 @@ function DialogBody() {
             <div className="mt-3 flex items-start gap-2 rounded-xl border border-red-400/20 bg-red-400/10 p-3 text-[11px] leading-relaxed text-red-200">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.75} />
               <span>{error}</span>
+            </div>
+          )}
+
+          {fallback && fallbackReason && (
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-[11px] leading-relaxed text-amber-100">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.75} />
+              <span>
+                {fallbackReason} The built-in planner handled this request
+                instead.
+              </span>
             </div>
           )}
 
@@ -439,7 +492,7 @@ function DialogBody() {
 
               <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
-                  What it can do offline
+                  What the agent can do
                 </p>
                 <ul className="mt-2 grid gap-1.5 text-[11px] leading-relaxed text-zinc-500 sm:grid-cols-2">
                   <li>• Compose posters, flyers, social posts, stories, banners, invitations and cards.</li>
@@ -448,10 +501,10 @@ function DialogBody() {
                   <li>• Align, distribute, group, duplicate and update page size or background.</li>
                 </ul>
                 <p className="mt-2 text-[10px] leading-relaxed text-zinc-600">
-                  Everything is applied through normal editable layers. An
-                  OpenAI-compatible model can be enabled on the server with
-                  VECTORPILOT_AI_API_KEY; otherwise this deterministic planner runs
-                  locally.
+                  Everything is added as normal editable vector layers. Set
+                  VECTORPILOT_AI_API_KEY on the server (and restart) to use an
+                  OpenAI-compatible AI model; without a key, the deterministic
+                  built-in planner handles prompts locally.
                 </p>
               </div>
 
@@ -590,9 +643,11 @@ function DialogBody() {
           <p className="text-[10px] leading-relaxed text-zinc-600">
             {outcome
               ? outcome.applied > 0
-                ? "Applied as one history step. Press Ctrl/⌘+Z to undo the whole plan."
+                ? "Applied as one history step. Press Ctrl/⌘+Z to undo the whole design."
                 : "No changes were applied. Review the task messages above."
-              : "Applying adds normal layers and uses a single undo checkpoint."}
+              : autoApply
+                ? "Generated layers are added to the workspace as one undoable step."
+                : "Review the plan first; applying adds normal layers as one undo step."}
           </p>
           <div className="flex items-center gap-2">
             <button

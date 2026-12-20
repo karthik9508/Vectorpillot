@@ -39,7 +39,7 @@ type PlanRequest = {
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 const DEFAULT_MODEL = "gpt-4o-mini";
-const MODEL_TIMEOUT_MS = 25_000;
+const MODEL_TIMEOUT_MS = 60_000;
 
 function firstEnv(...names: string[]): string | null {
   for (const name of names) {
@@ -123,43 +123,94 @@ function extractJson(content: string): unknown {
   }
 }
 
+type ModelPlanResult =
+  | { ok: true; plan: AgentPlan }
+  | { ok: false; reason: string };
+
+function completionEndpoint(baseUrl: string): string {
+  const normalized = baseUrl.replace(/\/+$/, "");
+  return /\/chat\/completions$/i.test(normalized)
+    ? normalized
+    : `${normalized}/chat/completions`;
+}
+
+function providerFailureReason(status: number): string {
+  if (status === 401 || status === 403) {
+    return "The AI provider rejected the API key. Check VECTORPILOT_AI_API_KEY.";
+  }
+  if (status === 404) {
+    return "The AI model or endpoint was not found. Check VECTORPILOT_AI_MODEL and VECTORPILOT_AI_BASE_URL.";
+  }
+  if (status === 429) {
+    return "The AI provider rate-limited the request. Wait a moment and try again.";
+  }
+  if (status >= 500) {
+    return "The AI provider is temporarily unavailable. Try again shortly.";
+  }
+  return `The AI provider rejected the request (HTTP ${status}). Check the model and endpoint settings.`;
+}
+
 async function requestModelPlan(
   config: ProviderConfig,
   request: PlanRequest,
-): Promise<AgentPlan | null> {
-  if (!config.apiKey) return null;
+): Promise<ModelPlanResult> {
+  if (!config.apiKey) {
+    return { ok: false, reason: "No AI provider API key is configured." };
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS);
+  const messages = [
+    { role: "system", content: openAiPrompt() },
+    {
+      role: "user",
+      content: JSON.stringify({
+        prompt: request.prompt,
+        document: request.context,
+      }),
+    },
+  ];
+  const endpoint = completionEndpoint(config.baseUrl);
 
-  try {
-    const response = await fetch(`${config.baseUrl}/chat/completions`, {
+  const send = (body: Record<string, unknown>) =>
+    fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Accept: "application/json",
         Authorization: `Bearer ${config.apiKey}`,
       },
-      body: JSON.stringify({
-        model: config.model,
-        temperature: 0.2,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: openAiPrompt() },
-          {
-            role: "user",
-            content: JSON.stringify({
-              prompt: request.prompt,
-              document: request.context,
-            }),
-          },
-        ],
-      }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
 
+  try {
+    // Try JSON mode first. Some OpenAI-compatible providers or newer
+    // reasoning models reject response_format/temperature, so retry once with
+    // the minimal chat-completions payload before giving up.
+    let response = await send({
+      model: config.model,
+      temperature: 0.2,
+      response_format: { type: "json_object" },
+      messages,
+    });
+
+    if (!response.ok && (response.status === 400 || response.status === 422)) {
+      const firstError = await response.text().catch(() => "");
+      console.error(
+        `AI provider returned HTTP ${response.status}; retrying with minimal payload`,
+        firstError.slice(0, 300),
+      );
+      response = await send({ model: config.model, messages });
+    }
+
     if (!response.ok) {
-      console.error(`AI provider returned HTTP ${response.status}`);
-      return null;
+      const errorBody = await response.text().catch(() => "");
+      console.error(
+        `AI provider returned HTTP ${response.status}`,
+        errorBody.slice(0, 300),
+      );
+      return { ok: false, reason: providerFailureReason(response.status) };
     }
 
     const payload = asRecord(await response.json());
@@ -168,16 +219,36 @@ async function requestModelPlan(
     const message = asRecord(firstChoice?.message);
     const content =
       typeof message?.content === "string" ? message.content : null;
-    if (!content) return null;
+    if (!content) {
+      return {
+        ok: false,
+        reason: "The AI model returned an empty response. Try again.",
+      };
+    }
 
     const plan = sanitizeAgentPlan(extractJson(content), "model");
-    return plan.tasks.length > 0 ? plan : null;
+    if (plan.tasks.length === 0) {
+      return {
+        ok: false,
+        reason: "The AI model did not return a usable design plan. Try rephrasing the prompt.",
+      };
+    }
+    return { ok: true, plan };
   } catch (error) {
+    if (controller.signal.aborted) {
+      return {
+        ok: false,
+        reason: "The AI model took too long to respond. Try again.",
+      };
+    }
     console.error(
       "AI provider request failed",
       error instanceof Error ? error.message : error,
     );
-    return null;
+    return {
+      ok: false,
+      reason: "Could not reach the AI provider. Check the network and base URL.",
+    };
   } finally {
     clearTimeout(timeout);
   }
@@ -192,10 +263,10 @@ export async function planAgentRequest(
   const modelEnabled = options.useModel !== false;
 
   if (modelEnabled && config.apiKey) {
-    const modelPlan = await requestModelPlan(config, request);
-    if (modelPlan) {
+    const modelResult = await requestModelPlan(config, request);
+    if (modelResult.ok) {
       return {
-        plan: modelPlan,
+        plan: modelResult.plan,
         provider: { mode: "model", model: config.model },
       };
     }
@@ -211,6 +282,7 @@ export async function planAgentRequest(
       },
       provider: { mode: "local", model: null },
       fallback: true,
+      fallbackReason: modelResult.reason,
     };
   }
 

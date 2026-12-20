@@ -222,6 +222,8 @@ export type AgentPlanResponse = {
   provider: AgentProviderInfo;
   /** Present when a configured model failed and the local planner answered. */
   fallback?: boolean;
+  /** Friendly reason shown when the configured model failed and fell back. */
+  fallbackReason?: string;
 };
 
 export type AgentStatusResponse = {
