@@ -337,6 +337,17 @@ model (for example OpenRouter, Groq, Together, Ollama or a local gateway).
 Restart `npm run dev` after changing environment variables; the AI agent status
 pill should show `Model · <model>` instead of `Built-in local planner`.
 
+DeepSeek uses its OpenAI-compatible API, so configure `.env.local` with:
+
+```bash
+VECTORPILOT_AI_API_KEY=sk-...
+VECTORPILOT_AI_BASE_URL=https://api.deepseek.com
+VECTORPILOT_AI_MODEL=deepseek-chat
+```
+
+`deepseek-chat` returns structured JSON plans reliably; the status pill should
+show `Model · deepseek-chat` after restarting the dev server.
+
 Documents saved by earlier versions in `.data/documents.json` can be copied into
 an existing Supabase Auth account. The import script needs the server-only
 service-role key in `.env.local` (`SUPABASE_SERVICE_ROLE_KEY` — never expose it
