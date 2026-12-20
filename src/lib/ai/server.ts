@@ -279,12 +279,16 @@ export async function planAgentRequest(
 ): Promise<AgentPlanResponse> {
   const config = readConfig();
   const modelEnabled = options.useModel !== false;
+  const imageDesign = {
+    brief: request.brief,
+    artboard: request.context.artboard,
+  };
 
   if (modelEnabled && config.apiKey) {
     const modelResult = await requestModelPlan(config, request);
     if (modelResult.ok) {
       return {
-        plan: await attachPlanImages(modelResult.plan),
+        plan: await attachPlanImages(modelResult.plan, imageDesign),
         provider: { mode: "model", model: config.model },
       };
     }
@@ -295,13 +299,16 @@ export async function planAgentRequest(
       request.brief,
     );
     return {
-      plan: await attachPlanImages({
-        ...localPlan,
-        notes: [
-          "The configured model was unavailable, so the built-in planner handled this request.",
-          ...(localPlan.notes ?? []),
-        ].slice(0, 6),
-      }),
+      plan: await attachPlanImages(
+        {
+          ...localPlan,
+          notes: [
+            "The configured model was unavailable, so the built-in planner handled this request.",
+            ...(localPlan.notes ?? []),
+          ].slice(0, 6),
+        },
+        imageDesign,
+      ),
       provider: { mode: "local", model: null },
       fallback: true,
       fallbackReason: modelResult.reason,
@@ -311,6 +318,7 @@ export async function planAgentRequest(
   return {
     plan: await attachPlanImages(
       createLocalPlan(request.prompt, request.context, request.brief),
+      imageDesign,
     ),
     provider: { mode: "local", model: null },
   };

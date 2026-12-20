@@ -380,16 +380,21 @@ separate OpenAI-compatible image provider. Add an OpenAI key to `.env.local`:
 VECTORPILOT_IMAGE_API_KEY=sk-...                    # OpenAI key; not the DeepSeek key
 VECTORPILOT_IMAGE_BASE_URL=https://api.openai.com/v1  # optional
 VECTORPILOT_IMAGE_MODEL=gpt-image-1                 # optional; e.g. dall-e-3 or gpt-image-1-mini
-VECTORPILOT_IMAGE_SIZE=1024x1024                    # optional
+VECTORPILOT_IMAGE_SIZE=1024x1024                    # optional; default auto-fits the image slot
 VECTORPILOT_IMAGE_QUALITY=low                       # optional; defaults to low for gpt-image models
 ```
 
 `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_IMAGE_MODEL` are accepted as
-fallbacks. The server requests at most one 1024×1024 image per plan only when
-the prompt asks for visual artwork, converts `b64_json` or image URLs into a
-self-contained PNG/JPEG/WebP data URL, and rejects oversized or invalid results.
-When image generation is configured the AI dialog shows an `Images · <model>`
-pill; without an image key the image task is skipped with a visible plan note.
+fallbacks. DeepSeek plans the design, then the server enriches the plan's image
+subject prompt with the approved design kind, style, palette and title so the
+OpenAI-generated artwork stays relevant to the layout; when no size is set it
+picks square, portrait or landscape from the image layer's aspect ratio (and
+falls back to `1024x1024`). The server requests at most one image per plan only
+when the prompt asks for visual artwork, converts `b64_json` or image URLs into
+a self-contained PNG/JPEG/WebP data URL, and rejects oversized or invalid
+results. When image generation is configured the AI dialog shows an
+`Images · <model>` pill; without an image key the image task is skipped with a
+visible plan note.
 
 Documents saved by earlier versions in `.data/documents.json` can be copied into
 an existing Supabase Auth account. The import script needs the server-only

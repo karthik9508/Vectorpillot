@@ -6,14 +6,20 @@
  * `/images/generations` provider for one small minimalist image, validates the
  * result into a self-contained data URL and attaches it to the action.
  *
+ * Before the request, the model/planner's subject prompt is enriched with the
+ * approved design needs (design type, style, palette, title and canvas) and an
+ * output size is picked from the image slot's aspect ratio, so the generated
+ * image stays relevant and proportionate to the design it is dropped into.
+ *
  * Environment variables (all optional):
  *   VECTORPILOT_IMAGE_API_KEY (or OPENAI_IMAGE_API_KEY / OPENAI_API_KEY)
  *   VECTORPILOT_IMAGE_BASE_URL (default https://api.openai.com/v1)
  *   VECTORPILOT_IMAGE_MODEL (default gpt-image-1)
- *   VECTORPILOT_IMAGE_SIZE (default 1024x1024)
+ *   VECTORPILOT_IMAGE_SIZE (default auto: square, portrait or landscape from the slot)
  *   VECTORPILOT_IMAGE_QUALITY (default low for gpt-image models)
  */
 
+import type { DesignBrief, DesignStyle } from "./brief";
 import type {
   AgentAction,
   AgentImageProviderInfo,
@@ -25,17 +31,25 @@ type ImageProviderConfig = {
   apiKey: string | null;
   baseUrl: string;
   model: string;
-  size: string;
+  /** Explicit env size, or null to derive one from the image slot. */
+  size: string | null;
   quality: string | null;
 };
 
 type ImageResult = { ok: true; dataUrl: string } | { ok: false; reason: string };
 
+/** Extra design context used to make a generated image fit the document. */
+export type ImageDesignContext = {
+  brief?: DesignBrief | null;
+  artboard?: { width: number; height: number; background?: string } | null;
+};
+
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 const DEFAULT_MODEL = "gpt-image-1";
-const DEFAULT_SIZE = "1024x1024";
 const IMAGE_TIMEOUT_MS = 90_000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_IMAGE_PROMPT_CHARS = 1200;
+const MAX_PROMPT_SUBJECT_CHARS = 500;
 
 /** One image per plan keeps image usage occasional and focused. */
 export const MAX_IMAGES_PER_PLAN = 1;
@@ -63,7 +77,7 @@ function readImageConfig(): ImageProviderConfig {
   ).replace(/\/+$/, "");
   const model =
     firstEnv("VECTORPILOT_IMAGE_MODEL", "OPENAI_IMAGE_MODEL") ?? DEFAULT_MODEL;
-  const size = firstEnv("VECTORPILOT_IMAGE_SIZE") ?? DEFAULT_SIZE;
+  const size = firstEnv("VECTORPILOT_IMAGE_SIZE");
   const quality =
     firstEnv("VECTORPILOT_IMAGE_QUALITY") ??
     (/gpt-image/i.test(model) ? "low" : null);
@@ -228,9 +242,180 @@ async function downloadImage(
   }
 }
 
+const STYLE_DIRECTIONS: Record<DesignStyle, string> = {
+  minimal: "minimalist composition with generous negative space and restrained details",
+  modern: "modern contemporary composition with crisp geometry and balanced layout",
+  bold: "bold graphic composition with strong shapes, high contrast and energetic colour",
+  elegant: "elegant refined composition with graceful details and sophisticated mood",
+  playful: "playful friendly composition with rounded shapes and cheerful energy",
+  corporate: "professional corporate composition that feels polished and trustworthy",
+  luxury: "luxurious premium composition with rich refined finish and subtle highlights",
+};
+
+const KIND_NOUNS: Record<DesignBrief["kind"], string> = {
+  poster: "poster",
+  flyer: "flyer",
+  social: "social post",
+  story: "story",
+  banner: "banner",
+  invitation: "invitation",
+  card: "greeting card",
+  business: "business card",
+};
+
+function cleanPromptText(value: string, maxLength: number): string {
+  return value
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLength);
+}
+
+function wantsPhotographic(prompt: string): boolean {
+  return /\b(?:photo(?:graph|graphic)?|realistic|photorealistic|real[- ]life|dslr|camera shot)\b/i.test(
+    prompt,
+  );
+}
+
+/**
+ * Rewrites a planner's short subject prompt into a design-aware image prompt.
+ * Approved needs (style, kind, palette, title and size) take priority so the
+ * generated artwork matches the design instead of drifting to a generic image.
+ */
+export function buildDesignImagePrompt(
+  subjectPrompt: string,
+  action: { width?: number; height?: number },
+  design?: ImageDesignContext,
+): string {
+  const brief = design?.brief ?? null;
+  const subject = cleanPromptText(
+    subjectPrompt || brief?.title || "minimal abstract artwork",
+    MAX_PROMPT_SUBJECT_CHARS,
+  );
+  const photographic = wantsPhotographic(subject);
+  const medium = photographic
+    ? "high-quality photographic image"
+    : "clean minimalist vector-style illustration";
+  const lines: string[] = [];
+
+  if (brief) {
+    lines.push(
+      `Create one ${medium} for a ${brief.style} ${KIND_NOUNS[brief.kind]} design titled "${cleanPromptText(brief.title, 120)}".`,
+      `Subject: ${subject}.`,
+      `Art direction: ${STYLE_DIRECTIONS[brief.style]}.`,
+      `Match the approved palette: use ${brief.accent} as the main accent colour and ${brief.background} for background tones or negative space, with harmonious complementary neutrals.`,
+      `The image will sit inside a ${brief.width}x${brief.height}px ${brief.kind} alongside editable text layers, so keep a clear focal subject and uncluttered edges.`,
+    );
+  } else {
+    lines.push(`Create one ${medium}. Subject: ${subject}.`);
+    if (design?.artboard) {
+      const width = Math.round(design.artboard.width);
+      const height = Math.round(design.artboard.height);
+      lines.push(
+        `It will be placed on a ${width}x${height}px design canvas${
+          design.artboard.background
+            ? ` with background ${design.artboard.background}`
+            : ""
+        }; keep the composition focused and easy to blend into the layout.`,
+      );
+    }
+  }
+
+  // The slot aspect ratio is already chosen via the output size; keep the
+  // framing guidance qualitative so a wide or tall crop still reads well.
+  const slotRatio =
+    action.width && action.height && action.width > 0 && action.height > 0
+      ? action.width / action.height
+      : null;
+  if (slotRatio !== null) {
+    lines.push(
+      slotRatio >= 1.25
+        ? "Frame the composition for a wide landscape image slot."
+        : slotRatio <= 0.8
+          ? "Frame the composition for a tall portrait image slot."
+          : "Frame the composition for a square image slot.",
+    );
+  }
+
+  lines.push(
+    photographic
+      ? "Keep the composition natural and uncluttered with balanced negative space and a clear focal subject."
+      : "Keep the composition flat, clean and modern with balanced negative space and a centered focal subject.",
+    "Do not include any text, letters, numbers, logos, watermarks, signatures, UI elements or borders.",
+  );
+
+  return lines.join(" ").slice(0, MAX_IMAGE_PROMPT_CHARS);
+}
+
+type ImageAspect = "square" | "portrait" | "landscape";
+
+function imageSlotRatio(
+  action: { width?: number; height?: number },
+  design?: ImageDesignContext,
+): number {
+  if (
+    action.width &&
+    action.height &&
+    action.width > 0 &&
+    action.height > 0
+  ) {
+    return action.width / action.height;
+  }
+  if (design?.brief && design.brief.width > 0 && design.brief.height > 0) {
+    return design.brief.width / design.brief.height;
+  }
+  if (
+    design?.artboard &&
+    design.artboard.width > 0 &&
+    design.artboard.height > 0
+  ) {
+    return design.artboard.width / design.artboard.height;
+  }
+  return 1;
+}
+
+function aspectFromRatio(ratio: number): ImageAspect {
+  if (ratio >= 1.25) return "landscape";
+  if (ratio <= 0.8) return "portrait";
+  return "square";
+}
+
+function supportedSizeForModel(
+  model: string,
+  aspect: ImageAspect,
+): string | null {
+  if (/dall-e-3/i.test(model)) {
+    return aspect === "landscape"
+      ? "1792x1024"
+      : aspect === "portrait"
+        ? "1024x1792"
+        : "1024x1024";
+  }
+  if (/gpt-image/i.test(model)) {
+    return aspect === "landscape"
+      ? "1536x1024"
+      : aspect === "portrait"
+        ? "1024x1536"
+        : "1024x1024";
+  }
+  return null;
+}
+
+/** Uses an explicit env size, otherwise picks an orientation that fits the slot. */
+function resolveImageSize(
+  config: ImageProviderConfig,
+  action: { width?: number; height?: number },
+  design?: ImageDesignContext,
+): string | null {
+  if (config.size) return config.size;
+  const aspect = aspectFromRatio(imageSlotRatio(action, design));
+  return supportedSizeForModel(config.model, aspect) ?? "1024x1024";
+}
+
 async function generateImage(
   config: ImageProviderConfig,
   prompt: string,
+  size: string | null,
 ): Promise<ImageResult> {
   if (!config.apiKey) {
     return { ok: false, reason: "No image provider API key is configured." };
@@ -257,7 +442,7 @@ async function generateImage(
       model: config.model,
       prompt,
       n: 1,
-      size: config.size,
+      ...(size ? { size } : {}),
       ...(config.quality ? { quality: config.quality } : {}),
     });
 
@@ -318,9 +503,14 @@ async function generateImage(
 /**
  * Generates and attaches data URLs for a plan's image tasks. Only one image is
  * generated per plan; extra or failed image tasks are skipped with a note so
- * the rest of the design still applies cleanly.
+ * the rest of the design still applies cleanly. The effective request prompt
+ * and output size are derived from the approved design needs and the image
+ * layer's slot so the artwork fits the design.
  */
-export async function attachPlanImages(plan: AgentPlan): Promise<AgentPlan> {
+export async function attachPlanImages(
+  plan: AgentPlan,
+  design?: ImageDesignContext,
+): Promise<AgentPlan> {
   const imageTasks = plan.tasks.filter(
     (
       task,
@@ -355,7 +545,9 @@ export async function attachPlanImages(plan: AgentPlan): Promise<AgentPlan> {
   }
 
   for (const task of selected) {
-    const result = await generateImage(config, task.action.prompt);
+    const prompt = buildDesignImagePrompt(task.action.prompt, task.action, design);
+    const size = resolveImageSize(config, task.action, design);
+    const result = await generateImage(config, prompt, size);
     if (result.ok) {
       const action: AgentAction = { ...task.action, src: result.dataUrl };
       tasks = tasks.map((item) =>

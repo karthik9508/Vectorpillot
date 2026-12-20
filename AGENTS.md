@@ -226,10 +226,14 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   per plan): `VECTORPILOT_IMAGE_API_KEY` (or `OPENAI_IMAGE_API_KEY` /
   `OPENAI_API_KEY`), `VECTORPILOT_IMAGE_BASE_URL` (default
   `https://api.openai.com/v1`), `VECTORPILOT_IMAGE_MODEL` (default
-  `gpt-image-1`), `VECTORPILOT_IMAGE_SIZE` (default `1024x1024`) and
+  `gpt-image-1`), `VECTORPILOT_IMAGE_SIZE` (default auto: square, portrait or
+  landscape from the image layer slot and approved brief) and
   `VECTORPILOT_IMAGE_QUALITY` (defaults to `low` for `gpt-image*` models).
   Image tasks are attached server-side after sanitization as validated
   `data:image/...;base64,...` URLs; never accept model-supplied image data.
+  `buildDesignImagePrompt` in `image.ts` enriches the planner's subject prompt
+  with the approved brief (kind, style, palette, title, canvas) and the server
+  picks an output size matching the slot so generated artwork fits the design.
   Without an image key the image task is dropped with a plan note.
 - The AI dialog always asks for confirmation before calling the planner. For
   composite design prompts it infers an editable `DesignBrief`
