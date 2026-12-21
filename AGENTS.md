@@ -163,6 +163,10 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   or exports. The unit drives the on-canvas size badges (shown while drawing a
   shape and for the current selection), the inspector layout fields, the status
   bar readouts and the page setup dialog's initial unit.
+- Default colour swatches live in `src/lib/editor/color-palette.ts` and render
+  through `src/components/editor/color-swatches.tsx` on every colour field. They
+  are UI presets only: clicking one stores an ordinary lowercase hex colour in
+  the document, so keep new hex presets plain 6-digit values.
 - Geometry is always stored in pixels at 96 DPI. Use `formatUnitValue`,
   `formatSizeLabel`, `fromUnitValue` and `toPixels` from `page-presets.ts` to
   convert at the UI boundary; never persist converted values.

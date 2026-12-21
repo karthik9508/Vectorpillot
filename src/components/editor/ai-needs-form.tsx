@@ -14,6 +14,7 @@ import {
 } from "@/lib/ai/brief";
 import { MAX_PROMPT_LENGTH } from "@/lib/ai/types";
 import { MAX_PAGE_SIZE, MIN_PAGE_SIZE } from "@/lib/editor/page-presets";
+import { ColorSwatches } from "./color-swatches";
 
 export const AI_NEEDS_FORM_ID = "ai-needs-form";
 
@@ -303,6 +304,14 @@ export function AiNeedsForm({
                     className={inputClass}
                   />
                 </div>
+                <ColorSwatches
+                  value={design.background}
+                  onChange={(color) => updateDesign("background", color)}
+                  disabled={loading}
+                  label="Default background colors"
+                  size="md"
+                  className="mt-1.5"
+                />
               </div>
               <div>
                 <label
@@ -338,6 +347,14 @@ export function AiNeedsForm({
                     className={inputClass}
                   />
                 </div>
+                <ColorSwatches
+                  value={design.accent}
+                  onChange={(color) => updateDesign("accent", color)}
+                  disabled={loading}
+                  label="Default accent colors"
+                  size="md"
+                  className="mt-1.5"
+                />
               </div>
               <div className="sm:col-span-2">
                 <label

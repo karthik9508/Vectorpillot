@@ -42,6 +42,10 @@ Postgres with row-level security.
 - Zoom with `Ctrl/⌘` + scroll (anchored at the cursor), buttons, or `0` / `1`
 - Inspector for position/size, fill, stroke color & width, corner radius,
   closed-path toggle, opacity
+- Color fields (inspector fill/stroke/background, code colours, AI task editor
+  and AI design needs) include a default palette of regular neutral, brand and
+  rainbow colours you can click directly; the native picker and hex input stay
+  available for custom values
 - Layer list with visibility toggles and nested group rows; rename layers from
   the properties panel
 - Undo / redo history (60 steps) for canvas edits

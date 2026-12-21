@@ -94,6 +94,7 @@ import type {
 } from "@/lib/editor/types";
 import { useContextMenuStore } from "@/lib/ui/context-menu";
 import { useUiStore } from "@/lib/ui/store";
+import { ColorSwatches } from "./color-swatches";
 import { PagesPanel } from "./pages-panel";
 
 const SHAPE_ICONS: Record<ShapeType, LucideIcon> = {
@@ -1391,47 +1392,57 @@ function ColorField({
   };
 
   return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-[11px] text-zinc-400">{label}</span>
-      <div className="flex items-center gap-1.5">
-        <div className="relative size-7 overflow-hidden rounded-md border border-white/10">
-          <input
-            type="color"
-            value={toHexColor(value)}
-            onChange={(event) => onLiveChange(event.target.value)}
-            onFocus={onFocus}
-            aria-label={`${label} color`}
-            className="absolute -inset-2 size-12 cursor-pointer border-0 bg-transparent p-0"
-          />
-        </div>
-        <div className="flex h-7 items-center rounded-md border border-white/5 bg-white/[0.03] px-2 transition-colors focus-within:border-[#ff6b57]/60">
-          <span className="text-[11px] text-zinc-500">#</span>
-          <input
-            value={draft ?? hex}
-            onChange={(event) =>
-              setDraft(
-                event.target.value
-                  .toUpperCase()
-                  .replace(/[^0-9A-F]/g, "")
-                  .slice(0, 6),
-              )
-            }
-            onFocus={() => {
-              setDraft(hex);
-              onFocus();
-            }}
-            onBlur={commit}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
-              if (event.key === "Escape") setDraft(null);
-            }}
-            maxLength={6}
-            spellCheck={false}
-            aria-label={`${label} hex value`}
-            className="w-14 bg-transparent text-[11px] font-medium uppercase tracking-wide text-zinc-200 outline-none"
-          />
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] text-zinc-400">{label}</span>
+        <div className="flex items-center gap-1.5">
+          <div className="relative size-7 overflow-hidden rounded-md border border-white/10">
+            <input
+              type="color"
+              value={toHexColor(value)}
+              onChange={(event) => onLiveChange(event.target.value)}
+              onFocus={onFocus}
+              aria-label={`${label} color`}
+              className="absolute -inset-2 size-12 cursor-pointer border-0 bg-transparent p-0"
+            />
+          </div>
+          <div className="flex h-7 items-center rounded-md border border-white/5 bg-white/[0.03] px-2 transition-colors focus-within:border-[#ff6b57]/60">
+            <span className="text-[11px] text-zinc-500">#</span>
+            <input
+              value={draft ?? hex}
+              onChange={(event) =>
+                setDraft(
+                  event.target.value
+                    .toUpperCase()
+                    .replace(/[^0-9A-F]/g, "")
+                    .slice(0, 6),
+                )
+              }
+              onFocus={() => {
+                setDraft(hex);
+                onFocus();
+              }}
+              onBlur={commit}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+                if (event.key === "Escape") setDraft(null);
+              }}
+              maxLength={6}
+              spellCheck={false}
+              aria-label={`${label} hex value`}
+              className="w-14 bg-transparent text-[11px] font-medium uppercase tracking-wide text-zinc-200 outline-none"
+            />
+          </div>
         </div>
       </div>
+      <ColorSwatches
+        value={value}
+        onChange={(color) => {
+          onFocus();
+          onLiveChange(color);
+        }}
+        label={`Default ${label.toLowerCase()} colors`}
+      />
     </div>
   );
 }

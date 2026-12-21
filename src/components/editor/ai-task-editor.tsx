@@ -10,6 +10,7 @@ import {
   QR_MODULE_SHAPES,
 } from "@/lib/editor/codes";
 import { TEXT_FONT_OPTIONS } from "@/lib/editor/text";
+import { ColorSwatches } from "./color-swatches";
 
 type FieldKind =
   | "text"
@@ -685,25 +686,32 @@ export function AiTaskEditor({ task, onSave, onCancel }: TaskEditorProps) {
                   ))}
                 </select>
               ) : field.kind === "color" ? (
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="color"
-                    aria-label={`${field.label} colour picker`}
-                    value={colorValue}
-                    onChange={(event) =>
-                      setValue(field.key, event.target.value)
-                    }
-                    className="h-7 w-8 shrink-0 cursor-pointer rounded-md border border-white/10 bg-transparent p-0.5"
-                  />
-                  <input
-                    id={id}
-                    type="text"
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      aria-label={`${field.label} colour picker`}
+                      value={colorValue}
+                      onChange={(event) =>
+                        setValue(field.key, event.target.value)
+                      }
+                      className="h-7 w-8 shrink-0 cursor-pointer rounded-md border border-white/10 bg-transparent p-0.5"
+                    />
+                    <input
+                      id={id}
+                      type="text"
+                      value={stringValue}
+                      onChange={(event) =>
+                        setValue(field.key, event.target.value)
+                      }
+                      placeholder={field.placeholder}
+                      className={inputClass}
+                    />
+                  </div>
+                  <ColorSwatches
                     value={stringValue}
-                    onChange={(event) =>
-                      setValue(field.key, event.target.value)
-                    }
-                    placeholder={field.placeholder}
-                    className={inputClass}
+                    onChange={(color) => setValue(field.key, color)}
+                    label={`Default ${field.label.toLowerCase()} colors`}
                   />
                 </div>
               ) : (
