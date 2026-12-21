@@ -46,6 +46,13 @@ Postgres with row-level security.
   and AI design needs) include a default palette of regular neutral, brand and
   rainbow colours you can click directly; the native picker and hex input stay
   available for custom values
+- **Image tracing**: select an Image layer and use the inspector's *Image trace*
+  panel to convert it into editable vector paths. Choose **Color** mode (up to
+  8 quantised palette colours) or **Silhouette** mode (one dominant foreground
+  colour, respecting transparent backgrounds), pick a detail level, and
+  optionally hide the original image. The traced paths are grouped, selected,
+  placed over the image and undo as one step; everything runs in the browser
+  with no upload.
 - Layer list with visibility toggles and nested group rows; rename layers from
   the properties panel
 - Undo / redo history (60 steps) for canvas edits
@@ -484,6 +491,7 @@ src/lib/editor/
   arrange.ts                        Align and distribute helpers
   snapping.ts                       Snap targets, move/resize snapping, guides
   path.ts                           Bézier path data, smoothing, polygon/star
+  trace.ts                          Client-side raster image tracing to paths
   text.ts                           Text wrapping, measurement, line layout
   codes.ts                          Barcode encoders, QR matrix and shared geometry
   bulk-codes.ts                     CSV/TSV parsing, templates, grid layout, bulk pages
@@ -625,6 +633,14 @@ scripts/
   `src/lib/editor/bulk-codes.ts`; the dialog renders a lightweight preview from
   the same layout math and inserts real editable layers using the standard
   factories.
+- Image tracing runs entirely client-side: `src/lib/editor/trace.ts` draws the
+  image to a downscaled canvas, quantises opaque pixels with median-cut (or
+  builds a foreground silhouette), labels connected colour regions, traces
+  their pixel-edge contours, simplifies them with Ramer–Douglas–Peucker and
+  returns closed `PathShape` nodes in workspace coordinates. The inspector's
+  `image-trace-panel.tsx` inserts the paths as one grouped undo batch and can
+  hide the source image. Tracing adds ordinary editable path layers, so
+  exports and saved documents need no special handling.
 - The AI agent shares one constrained plan format between the offline planner
   and the optional model route (`src/lib/ai/types.ts`). Model output is never
   trusted directly: it is parsed into a plan, sanitized action by action, and

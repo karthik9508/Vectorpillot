@@ -213,6 +213,11 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   `barcode` or `text` to find every switch and union.
 - Keep canvas rendering, SVG export and PDF export consistent; codes, text and
   paths are drawn as real vectors, never flattened bitmaps.
+- Image tracing (`src/lib/editor/trace.ts`, `image-trace-panel.tsx`) produces
+  ordinary closed `PathShape` layers in one history batch and is purely
+  client-side. Keep it self-contained (no server route or upload), cap path and
+  node counts so traced results stay editable/saveable, and preserve the
+  source image layer unless the user opts to hide it.
 
 ## AI design agent
 

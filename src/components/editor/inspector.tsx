@@ -95,6 +95,7 @@ import type {
 import { useContextMenuStore } from "@/lib/ui/context-menu";
 import { useUiStore } from "@/lib/ui/store";
 import { ColorSwatches } from "./color-swatches";
+import { ImageTracePanel } from "./image-trace-panel";
 import { PagesPanel } from "./pages-panel";
 
 const SHAPE_ICONS: Record<ShapeType, LucideIcon> = {
@@ -318,6 +319,12 @@ function PropertiesPanel({ shape }: { shape: Shape }) {
           live={live}
           checkpoint={checkpoint}
         />
+      )}
+
+      {shape.type === "image" && (
+        <Section title="Image trace">
+          <ImageTracePanel key={shape.id} shape={shape} />
+        </Section>
       )}
 
       <Section title="Appearance">
