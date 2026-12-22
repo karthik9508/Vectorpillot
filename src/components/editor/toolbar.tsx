@@ -21,6 +21,7 @@ import { useEditorStore } from "@/lib/editor/store";
 import { useUiStore } from "@/lib/ui/store";
 import { DocumentActions } from "./document-actions";
 import { DocumentTitle } from "./document-title";
+import { FullscreenToggle } from "./fullscreen-toggle";
 import { UserMenu } from "./user-menu";
 
 /** Top bar: brand, history, document title, page setup and file actions. */
@@ -140,6 +141,7 @@ export function Toolbar({ user }: { user: AuthUser }) {
           />
         </label>
         <DocumentActions />
+        <FullscreenToggle />
         <UserMenu user={user} />
       </div>
     </header>

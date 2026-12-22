@@ -11,6 +11,7 @@ import {
 import { initCustomFonts, useFontStore } from "@/lib/editor/fonts";
 import { useEditorStore } from "@/lib/editor/store";
 import { useContextMenuStore } from "@/lib/ui/context-menu";
+import { toggleAppFullscreen } from "@/lib/ui/fullscreen";
 import { useUiStore } from "@/lib/ui/store";
 import { AiAgentDialog } from "./ai-agent-dialog";
 import { BulkCodesDialog } from "./bulk-codes-dialog";
@@ -276,6 +277,10 @@ function useEditorShortcuts() {
           break;
         case "q":
           state.setTool("qr");
+          break;
+        case "f":
+          event.preventDefault();
+          void toggleAppFullscreen();
           break;
         case "delete":
         case "backspace":

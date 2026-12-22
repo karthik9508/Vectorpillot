@@ -629,6 +629,7 @@ scripts/
 | `Ctrl/⌘ S`             | Save document                   |
 | `Ctrl/⌘ O`             | Open saved documents            |
 | `Ctrl/⌘ Enter`         | Plan with the AI agent          |
+| `F`                    | Toggle app fullscreen (no tabs) |
 | Arrows (`Shift`)       | Nudge selection 1px (10px)      |
 | `Delete` / `Backspace` | Delete selection                |
 | `Ctrl/⌘ Z`, `Shift`    | Undo / redo                     |
