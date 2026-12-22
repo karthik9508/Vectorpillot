@@ -68,6 +68,43 @@ function expandGroups(shapes: Shape[], ids: string[]): string[] {
   );
 }
 
+function resolveByName(
+  shapes: Shape[],
+  groups: { id: string; name: string }[],
+  needle: string,
+): string[] {
+  const lower = needle.toLowerCase();
+  const exact = shapes.filter((shape) => shape.name.toLowerCase() === lower);
+  if (exact.length > 0) {
+    return expandGroups(shapes, exact.map((shape) => shape.id));
+  }
+  const matchingGroups = new Set(
+    groups
+      .filter((group) => group.name.toLowerCase() === lower)
+      .map((group) => group.id),
+  );
+  const byGroup = shapes.filter(
+    (shape) => shape.groupId && matchingGroups.has(shape.groupId),
+  );
+  if (byGroup.length > 0) {
+    return byGroup.map((shape) => shape.id);
+  }
+  const partial = shapes.filter((shape) =>
+    shape.name.toLowerCase().includes(lower),
+  );
+  if (partial.length > 0) {
+    return expandGroups(shapes, partial.map((shape) => shape.id));
+  }
+  const partialGroups = new Set(
+    groups
+      .filter((group) => group.name.toLowerCase().includes(lower))
+      .map((group) => group.id),
+  );
+  return shapes
+    .filter((shape) => shape.groupId && partialGroups.has(shape.groupId))
+    .map((shape) => shape.id);
+}
+
 function resolveTargets(
   target: AgentTarget | undefined,
   createdIds: string[],
@@ -103,39 +140,16 @@ function resolveTargets(
         shapes,
         shapes.filter((shape) => shape.type === target.value).map((shape) => shape.id),
       );
-    case "name": {
-      const needle = target.value.toLowerCase();
-      const exact = shapes.filter(
-        (shape) => shape.name.toLowerCase() === needle,
-      );
-      if (exact.length > 0) {
-        return expandGroups(shapes, exact.map((shape) => shape.id));
+    case "name":
+      return resolveByName(shapes, state.groups, target.value);
+    case "names": {
+      const ids = new Set<string>();
+      for (const value of target.values) {
+        for (const id of resolveByName(shapes, state.groups, value)) {
+          ids.add(id);
+        }
       }
-      const matchingGroups = new Set(
-        state.groups
-          .filter((group) => group.name.toLowerCase() === needle)
-          .map((group) => group.id),
-      );
-      const byGroup = shapes.filter(
-        (shape) => shape.groupId && matchingGroups.has(shape.groupId),
-      );
-      if (byGroup.length > 0) {
-        return byGroup.map((shape) => shape.id);
-      }
-      const partial = shapes.filter(
-        (shape) => shape.name.toLowerCase().includes(needle),
-      );
-      if (partial.length > 0) {
-        return expandGroups(shapes, partial.map((shape) => shape.id));
-      }
-      const partialGroups = new Set(
-        state.groups
-          .filter((group) => group.name.toLowerCase().includes(needle))
-          .map((group) => group.id),
-      );
-      return shapes
-        .filter((shape) => shape.groupId && partialGroups.has(shape.groupId))
-        .map((shape) => shape.id);
+      return expandGroups(shapes, Array.from(ids));
     }
   }
 }
@@ -551,6 +565,30 @@ function runAction(
     return `Distributed ${ids.length} layers ${action.axis}ly.`;
   }
 
+  if (action.type === "reorder-target") {
+    const ids = resolveTargets(action.target, createdIds, lastCreatedId);
+    if (ids.length === 0) throw new TaskError("No matching layers were found.");
+    const current = useEditorStore.getState();
+    const before = current.shapes.map((shape) => shape.id).join("|");
+    current.selectShapes(ids);
+    if (action.position === "front") current.bringToFront();
+    else if (action.position === "back") current.sendToBack();
+    else if (action.position === "forward") current.bringForward();
+    else current.sendBackward();
+    const after = useEditorStore
+      .getState()
+      .shapes.map((shape) => shape.id)
+      .join("|");
+    if (before === after) return "Those layers are already in that position.";
+    const labels = {
+      front: "front",
+      back: "back",
+      forward: "forward",
+      backward: "backward",
+    } as const;
+    return `Moved ${ids.length} ${ids.length === 1 ? "layer" : "layers"} ${labels[action.position]}.`;
+  }
+
   if (action.type === "group") {
     const ids = resolveTargets(action.target, createdIds, lastCreatedId);
     if (ids.length < 2) throw new TaskError("Select at least two layers to group.");
@@ -578,6 +616,75 @@ function runAction(
     if (ids.length === 0) throw new TaskError("No matching layers were found.");
     useEditorStore.getState().selectShapes(ids);
     return `Selected ${ids.length} ${ids.length === 1 ? "layer" : "layers"}.`;
+  }
+
+  if (action.type === "rename-document") {
+    const current = useEditorStore.getState();
+    if (current.documentName === action.name) {
+      return "The document already has that name.";
+    }
+    ensureCheckpoint();
+    current.setDocumentName(action.name);
+    return `Renamed the document to “${action.name}”.`;
+  }
+
+  if (action.type === "add-page") {
+    const current = useEditorStore.getState();
+    if (current.pages.length >= 100) {
+      throw new TaskError("This document already has the maximum of 100 pages.");
+    }
+    current.addPage();
+    return "Page added.";
+  }
+
+  if (action.type === "duplicate-page") {
+    const current = useEditorStore.getState();
+    if (current.pages.length >= 100) {
+      throw new TaskError("This document already has the maximum of 100 pages.");
+    }
+    current.duplicatePage();
+    return "Page duplicated.";
+  }
+
+  if (action.type === "delete-page") {
+    const current = useEditorStore.getState();
+    if (current.pages.length <= 1) {
+      throw new TaskError("A document needs at least one page.");
+    }
+    if (!current.deletePage()) {
+      throw new TaskError("The page could not be deleted.");
+    }
+    return "Page deleted.";
+  }
+
+  if (action.type === "rename-page") {
+    const current = useEditorStore.getState();
+    const page = current.pages.find((item) => item.id === current.activePageId);
+    if (!page) throw new TaskError("There is no active page to rename.");
+    const name = action.name.slice(0, 80);
+    if (page.name === name) {
+      return "The page already has that name.";
+    }
+    ensureCheckpoint();
+    current.renamePage(page.id, name);
+    return `Renamed the page to “${name}”.`;
+  }
+
+  if (action.type === "select-page") {
+    const current = useEditorStore.getState();
+    const page = current.pages[action.page - 1];
+    if (!page) {
+      throw new TaskError(
+        `This document has ${current.pages.length} ${
+          current.pages.length === 1 ? "page" : "pages"
+        }.`,
+      );
+    }
+    if (page.id === current.activePageId) {
+      return `Page ${action.page} is already active.`;
+    }
+    current.setActivePage(page.id);
+    return `Switched to page ${action.page}.`;
   }
 
   if (action.type === "set-page") {

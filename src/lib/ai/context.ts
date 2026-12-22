@@ -4,12 +4,13 @@
  */
 
 import { shapeBounds } from "@/lib/editor/geometry";
-import type { Artboard, Group, Shape, ShapeType } from "@/lib/editor/types";
+import type { Artboard, Group, Page, Shape, ShapeType } from "@/lib/editor/types";
 import { parseColor } from "./actions";
-import type { AgentContext, AgentShapeSummary } from "./types";
+import type { AgentContext, AgentPageSummary, AgentShapeSummary } from "./types";
 
 const MAX_CONTEXT_SHAPES = 500;
 const MAX_CONTEXT_GROUPS = 200;
+const MAX_CONTEXT_PAGES = 100;
 const MAX_COORDINATE = 1_000_000;
 
 const SHAPE_TYPES: ShapeType[] = [
@@ -34,6 +35,8 @@ export function buildAgentContext(source: {
   shapes: Shape[];
   selectedIds: string[];
   groups: Group[];
+  pages?: Page[];
+  activePageId?: string;
 }): AgentContext {
   let chosen = source.shapes;
 
@@ -77,6 +80,18 @@ export function buildAgentContext(source: {
       id: group.id.slice(0, 120),
       name: group.name.slice(0, 120),
     })),
+    ...(source.pages && source.pages.length > 0
+      ? {
+          pages: source.pages.slice(0, MAX_CONTEXT_PAGES).map((page) => ({
+            id: page.id.slice(0, 120),
+            name: page.name.slice(0, 120),
+            shapeCount: page.shapes.length,
+          })),
+          ...(source.activePageId
+            ? { activePageId: source.activePageId.slice(0, 120) }
+            : {}),
+        }
+      : {}),
   };
 }
 
@@ -168,6 +183,30 @@ export function sanitizeAgentContext(raw: unknown): AgentContext {
     }
   }
 
+  const pages: AgentPageSummary[] = [];
+  if (Array.isArray(record?.pages)) {
+    for (const item of record.pages.slice(0, MAX_CONTEXT_PAGES)) {
+      const page = asRecord(item);
+      if (!page || typeof page.id !== "string" || !page.id.trim()) continue;
+      pages.push({
+        id: page.id.trim().slice(0, 120),
+        name:
+          typeof page.name === "string" && page.name.trim()
+            ? page.name.trim().slice(0, 120)
+            : `Page ${pages.length + 1}`,
+        shapeCount: Math.max(
+          0,
+          Math.round(finite(page.shapeCount, 0)),
+        ),
+      });
+    }
+  }
+  const activePageId =
+    typeof record?.activePageId === "string" &&
+    pages.some((page) => page.id === record.activePageId)
+      ? (record.activePageId as string)
+      : pages[0]?.id;
+
   return {
     documentName:
       typeof record?.documentName === "string" && record.documentName.trim()
@@ -181,5 +220,8 @@ export function sanitizeAgentContext(raw: unknown): AgentContext {
     shapes,
     selectedIds,
     groups,
+    ...(pages.length > 0
+      ? { pages, ...(activePageId ? { activePageId } : {}) }
+      : {}),
   };
 }

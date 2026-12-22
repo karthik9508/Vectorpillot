@@ -27,6 +27,8 @@ export type AgentTarget =
   /** Layers created earlier in the same plan run. */
   | { kind: "created" }
   | { kind: "name"; value: string }
+  /** Several existing layers matched by name in one task. */
+  | { kind: "names"; values: string[] }
   | { kind: "type"; value: ShapeType };
 
 export type AgentPatch = Partial<{
@@ -172,10 +174,28 @@ export type AgentAction =
       toPage?: boolean;
     }
   | { type: "distribute"; axis: DistributeAxis; target?: AgentTarget }
+  | {
+      /** Z-order changes for existing layers. */
+      type: "reorder-target";
+      position: ReorderPosition;
+      target?: AgentTarget;
+    }
   | { type: "group"; target?: AgentTarget }
   | { type: "ungroup"; target?: AgentTarget }
   | { type: "select"; target: AgentTarget }
-  | { type: "set-page"; width?: number; height?: number; background?: string };
+  | { type: "set-page"; width?: number; height?: number; background?: string }
+  | { type: "rename-document"; name: string }
+  | { type: "add-page" }
+  | { type: "duplicate-page" }
+  | { type: "delete-page" }
+  | { type: "rename-page"; name: string }
+  | {
+      /** Switches to a page by 1-based position in the page list. */
+      type: "select-page";
+      page: number;
+    };
+
+export type ReorderPosition = "front" | "back" | "forward" | "backward";
 
 export type AgentTask = {
   id: string;
@@ -204,12 +224,21 @@ export type AgentShapeSummary = {
   height: number;
 };
 
+export type AgentPageSummary = {
+  id: string;
+  name: string;
+  shapeCount: number;
+};
+
 export type AgentContext = {
   documentName: string;
   artboard: { width: number; height: number; background: string };
   shapes: AgentShapeSummary[];
   selectedIds: string[];
   groups: { id: string; name: string }[];
+  /** Ordered page list for multi-page documents. */
+  pages?: AgentPageSummary[];
+  activePageId?: string;
 };
 
 export type AgentTaskStatus = "done" | "failed" | "skipped";

@@ -152,10 +152,6 @@ const GENERIC_ADJECTIVES = new Set([
   "corporate",
 ]);
 
-const DESIGN_VERB =
-  /\b(?:create|design|generate|build|compose|produce|draft|mock\s*up)\b/i;
-const CREATE_VERB = /\b(?:create|design|generate|build|compose|produce|draft|make)\b/i;
-
 function detectKind(prompt: string): DesignKind | null {
   for (const item of KIND_PATTERNS) {
     if (item.pattern.test(prompt)) return item.kind;
@@ -168,10 +164,17 @@ function detectKind(prompt: string): DesignKind | null {
 export function isCompositeDesignPrompt(prompt: string): DesignKind | null {
   const kind = detectKind(prompt);
   if (!kind) return null;
-  if (DESIGN_VERB.test(prompt) || CREATE_VERB.test(prompt)) return kind;
+  const trimmed = prompt.trim();
   if (
-    /^(?:please\s+)?(?:select|set|change|move|delete|remove|align|group|ungroup|duplicate|copy|hide|show|rename|fill|resize|add|edit|update|make\s+(?:it|the|this|that|selected))\b/i.test(
-      prompt.trim(),
+    /^(?:please\s+|can\s+you\s+|could\s+you\s+)?add\s+(?:me\s+)?(?:a\s+|an\s+|another\s+|new\s+)?(?:poster|flyer|invitation|greeting\s+card|holiday\s+card|birthday\s+card|thank\s+you\s+card|business\s+card|visiting\s+card|banner|story|social\s+post)\b/i.test(
+      trimmed,
+    )
+  ) {
+    return kind;
+  }
+  if (
+    /^(?:please\s+|can\s+you\s+|could\s+you\s+)?(?:select|set|change|move|delete|remove|align|center|centre|group|ungroup|duplicate|copy|clone|hide|show|rename|retitle|name|fill|resize|scale|rotate|flip|add|edit|update|bring|send|put|take|switch|go|open|view|sort|reorder|distribute|space|nudge|shift|bold|italic|round|turn|make\s+(?:it|the|this|that|selected))\b/i.test(
+      trimmed,
     )
   ) {
     return null;

@@ -51,6 +51,8 @@ const EXAMPLE_CHIPS = [
   "Make an invitation with the title “Maya & Arjun” in cream and serif type",
   "Create a business card for Jane Doe, Creative Director, with email jane@studio.com",
   "Add a red rectangle 320x180 at 100, 120, then duplicate it to the right with a 40px gap",
+  "Center the title on the page and bring the card to the front",
+  "Align the selected layers to the top and make them blue",
 ];
 
 function readHistory(): string[] {
@@ -105,6 +107,8 @@ function actionLabel(type: ReturnType<typeof actionKind>): string {
       return "Align";
     case "distribute":
       return "Distribute";
+    case "reorder-target":
+      return "Order";
     case "group":
       return "Group";
     case "ungroup":
@@ -113,6 +117,14 @@ function actionLabel(type: ReturnType<typeof actionKind>): string {
       return "Select";
     case "set-page":
       return "Page";
+    case "rename-document":
+      return "Document";
+    case "add-page":
+    case "duplicate-page":
+    case "delete-page":
+    case "rename-page":
+    case "select-page":
+      return "Pages";
   }
 }
 
@@ -362,6 +374,8 @@ function DialogBody() {
       shapes: state.shapes,
       selectedIds: state.selectedIds,
       groups: state.groups,
+      pages: state.pages,
+      activePageId: state.activePageId,
     });
 
     try {
@@ -561,7 +575,7 @@ function DialogBody() {
             }}
             maxLength={MAX_PROMPT_LENGTH}
             rows={3}
-            placeholder="e.g. Create a VectorPilot launch poster with the title “Launch Day”, a subtitle, a “Get started” button and a QR code for https://vectorpilot.app"
+            placeholder="e.g. Create a VectorPilot launch poster with the title “Launch Day”, a subtitle, a “Get started” button and a QR code — or edit the current canvas, like “Align the title to the right and send the card to the back”"
             className="mt-1.5 w-full resize-y rounded-xl border border-white/10 bg-[#0f1115] px-3 py-2.5 text-xs leading-relaxed text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-[#ff6b57]/50"
           />
           <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-600">

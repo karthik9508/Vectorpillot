@@ -227,6 +227,15 @@ function sanitizeTarget(raw: unknown): AgentTarget | undefined {
     return value ? { kind: "name", value } : undefined;
   }
 
+  if (record.kind === "names") {
+    if (!Array.isArray(record.values)) return undefined;
+    const values = record.values
+      .slice(0, 20)
+      .map((value) => trimmedString(value, 120))
+      .filter((value): value is string => Boolean(value));
+    return values.length > 0 ? { kind: "names", values } : undefined;
+  }
+
   if (record.kind === "type") {
     if (
       typeof record.value === "string" &&
@@ -589,6 +598,23 @@ export function sanitizeAgentAction(raw: unknown): AgentAction | null {
     };
   }
 
+  if (type === "reorder-target") {
+    if (
+      record.position !== "front" &&
+      record.position !== "back" &&
+      record.position !== "forward" &&
+      record.position !== "backward"
+    ) {
+      return null;
+    }
+    const target = sanitizeTarget(record.target);
+    return {
+      type: "reorder-target",
+      position: record.position,
+      ...(target ? { target } : {}),
+    };
+  }
+
   if (type === "distribute") {
     const axis = record.axis === "vertical" ? "vertical" : "horizontal";
     const target = sanitizeTarget(record.target);
@@ -613,6 +639,26 @@ export function sanitizeAgentAction(raw: unknown): AgentAction | null {
     const target = sanitizeTarget(record.target);
     if (!target) return null;
     return { type: "select", target };
+  }
+
+  if (type === "rename-document") {
+    const name = trimmedString(record.name, 120);
+    return name ? { type: "rename-document", name } : null;
+  }
+
+  if (type === "rename-page") {
+    const name = trimmedString(record.name, 80);
+    return name ? { type: "rename-page", name } : null;
+  }
+
+  if (type === "add-page") return { type: "add-page" };
+  if (type === "duplicate-page") return { type: "duplicate-page" };
+  if (type === "delete-page") return { type: "delete-page" };
+
+  if (type === "select-page") {
+    const page = finiteNumber(record.page, 1, 100);
+    if (page === undefined) return null;
+    return { type: "select-page", page: Math.round(page) };
   }
 
   if (type === "set-page") {
@@ -725,6 +771,8 @@ function defaultTaskTitle(action: AgentAction): string {
       return "Align layers";
     case "distribute":
       return "Distribute layers";
+    case "reorder-target":
+      return "Reorder layers";
     case "group":
       return "Group layers";
     case "ungroup":
@@ -733,5 +781,17 @@ function defaultTaskTitle(action: AgentAction): string {
       return "Select layers";
     case "set-page":
       return "Update page";
+    case "rename-document":
+      return "Rename document";
+    case "add-page":
+      return "Add page";
+    case "duplicate-page":
+      return "Duplicate page";
+    case "delete-page":
+      return "Delete page";
+    case "rename-page":
+      return "Rename page";
+    case "select-page":
+      return "Switch page";
   }
 }

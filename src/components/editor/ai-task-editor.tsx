@@ -76,6 +76,13 @@ const ALIGN_MODE_OPTIONS: SelectOption[] = [
   { value: "bottom", label: "Bottom" },
 ];
 
+const REORDER_OPTIONS: SelectOption[] = [
+  { value: "front", label: "Bring to front" },
+  { value: "forward", label: "Bring forward" },
+  { value: "backward", label: "Send backward" },
+  { value: "back", label: "Send to back" },
+];
+
 function num(
   key: string,
   label: string,
@@ -333,6 +340,16 @@ function fieldsForAction(action: AgentAction): FieldDef[] {
           { value: "vertical", label: "Vertical" },
         ]),
       ];
+    case "reorder-target":
+      return [select("position", "Stacking order", REORDER_OPTIONS)];
+    case "rename-document":
+    case "rename-page":
+      return [text("name", "Name", { placeholder: "New name" })];
+    case "select-page":
+      return [num("page", "Page number", { min: 1, max: 100, step: 1 })];
+    case "add-page":
+    case "duplicate-page":
+    case "delete-page":
     case "delete-target":
     case "group":
     case "ungroup":
@@ -481,6 +498,26 @@ export function describeTaskAction(action: AgentAction): string {
       return `${action.mode}${action.toPage ? " · to page" : ""}`;
     case "distribute":
       return action.axis;
+    case "reorder-target": {
+      const labels = {
+        front: "Bring to front",
+        forward: "Bring forward",
+        backward: "Send backward",
+        back: "Send to back",
+      } as const;
+      return labels[action.position];
+    }
+    case "rename-document":
+    case "rename-page":
+      return `“${truncate(action.name)}”`;
+    case "select-page":
+      return `Page ${action.page}`;
+    case "add-page":
+      return "Add blank page after current";
+    case "duplicate-page":
+      return "Duplicate current page";
+    case "delete-page":
+      return "Delete current page";
     case "delete-target":
     case "group":
     case "ungroup":

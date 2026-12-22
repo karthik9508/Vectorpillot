@@ -187,8 +187,11 @@ Postgres with row-level security.
   or business card, or ask to edit the layers already on the canvas
 - The agent returns a plan of constrained editor actions: page
   size/background, create/update/move/duplicate/delete, select, align,
-  distribute, group/ungroup, QR/barcode creation, code edits and occasional
-  minimalist AI image creation
+  distribute, reorder (bring to front/forward, send backward/to back),
+  group/ungroup, document rename, page add/duplicate/delete/rename/switch,
+  QR/barcode creation, code edits and occasional minimalist AI image creation.
+  Existing layers can be targeted by their name from the current document
+  context, by selection, type, all layers or the last-created layer
 - **AI images (minimal usage)**: when a prompt asks for a photo, picture,
   illustration, artwork, logo graphic, mascot or background image, the planner
   can add one `create-image` task (explicit commands such as `Generate a
@@ -214,7 +217,8 @@ Postgres with row-level security.
 - **Edit any task** in the review flow with its pencil button: change page size
   and background, shape geometry/radius/colour/opacity, text content and
   typography, QR/barcode data and colours, image position/size/opacity,
-  move/duplicate offsets, alignment or distribution options. Edited values are
+  move/duplicate offsets, alignment, distribution, stacking order, document
+  and page names or page switches. Edited values are
   re-validated through the same sanitizer. If a plan was already auto-applied
   and the dialog stayed open because some tasks failed, opening the editor
   reverts that applied batch only while it is still the latest workspace
@@ -223,9 +227,11 @@ Postgres with row-level security.
   understands composite layouts plus commands such as `Add a red rectangle
   320x180 at 100, 120`, `Make the selected layers bold and white`, `Distribute
   the selected layers horizontally`, `Add a QR code for https://vectorpilot.app`,
-  or `Generate a minimalist illustration of a paper boat`. Explicit image
-  prompts use the configured OpenAI-compatible image provider when its key is
-  present.
+  `Center the title on the page`, `Bring the card to the front`,
+  `Rename this document to Launch`, `Add a page and rename it to Cover`,
+  `Go to page 2`, or `Generate a minimalist illustration of a paper boat`.
+  Explicit image prompts use the configured OpenAI-compatible image provider
+  when its key is present.
 - **Optional model provider**: set `VECTORPILOT_AI_API_KEY` (or `OPENAI_API_KEY`)
   to route planning through an OpenAI-compatible `/chat/completions` endpoint.
   `VECTORPILOT_AI_BASE_URL` defaults to `https://api.openai.com/v1` (a full

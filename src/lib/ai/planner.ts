@@ -69,6 +69,7 @@ type PlanState = {
   notes: string[];
   hasPendingLast: boolean;
   pendingSelection: boolean;
+  pendingPageRename: boolean;
   lastTarget?: AgentTarget;
   lastClauseCreated: boolean;
   createdCount: number;
@@ -172,6 +173,35 @@ function quotedLayerName(clause: string): string | null {
   return null;
 }
 
+function contextNamedTokens(clause: string, context: AgentContext): string[] {
+  const lower = clause.toLowerCase();
+  const names: string[] = [];
+  for (const shape of context.shapes) {
+    if (shape.name) names.push(shape.name);
+  }
+  for (const group of context.groups) {
+    if (group.name) names.push(group.name);
+  }
+  const unique = Array.from(
+    new Set(names.map((name) => name.trim()).filter((name) => name.length >= 2)),
+  ).sort((a, b) => b.length - a.length);
+  const matches: { start: number; end: number; name: string }[] = [];
+  for (const name of unique) {
+    const pattern = new RegExp(
+      `(^|[^a-z0-9])${escapeRegExp(name.toLowerCase())}([^a-z0-9]|$)`,
+      "i",
+    );
+    const found = pattern.exec(lower);
+    if (!found) continue;
+    const start = found.index + found[1].length;
+    const end = start + name.length;
+    if (matches.some((item) => start < item.end && end > item.start)) continue;
+    matches.push({ start, end, name });
+  }
+  matches.sort((a, b) => a.start - b.start);
+  return matches.map((item) => item.name);
+}
+
 function findTypeInClause(clause: string): ShapeType | null {
   for (const item of SHAPE_NOUNS) {
     if (item.pattern.test(clause)) return item.type;
@@ -212,7 +242,15 @@ function parseTarget(
     return { target: { kind: "selection" }, explicit: true };
   }
 
-  const named = quotedLayerName(text) ?? explicitNamedToken(text, state.context);
+  const quoted = quotedLayerName(text);
+  if (quoted) return { target: { kind: "name", value: quoted }, explicit: true };
+
+  const namedTokens = contextNamedTokens(text, state.context);
+  if (namedTokens.length > 1) {
+    return { target: { kind: "names", values: namedTokens }, explicit: true };
+  }
+  const named =
+    namedTokens[0] ?? explicitNamedToken(text, state.context);
   if (named) return { target: { kind: "name", value: named }, explicit: true };
 
   if (/\b(?:all|every|everything)\s+(?:the\s+)?(?:layers?|shapes?|items?|objects?|elements?)\b/i.test(text) || /\beverything\b/i.test(text)) {
@@ -287,6 +325,22 @@ function targetShapes(
           (shape.groupId !== undefined && groupIds.has(shape.groupId)),
       );
     }
+    case "names": {
+      const needles = target.values.map((value) => value.toLowerCase());
+      const groupIds = new Set(
+        context.groups
+          .filter((group) => {
+            const name = group.name.toLowerCase();
+            return needles.some((needle) => name === needle || name.includes(needle));
+          })
+          .map((group) => group.id),
+      );
+      return all.filter(
+        (shape) =>
+          needles.some((needle) => shape.name.toLowerCase().includes(needle)) ||
+          (shape.groupId !== undefined && groupIds.has(shape.groupId)),
+      );
+    }
     case "created":
       return [];
   }
@@ -326,6 +380,8 @@ function describeTarget(target: AgentTarget | undefined): string {
       return "generated layers";
     case "name":
       return `“${target.value}”`;
+    case "names":
+      return target.values.map((value) => `“${value}”`).join(", ");
     case "type":
       return `all ${target.value} layers`;
   }
@@ -932,7 +988,14 @@ function handlePageClause(clause: string, state: PlanState): boolean {
   if (!pageWord && !backgroundRequested && !orientationVerb) return false;
 
   const dims = pageWord ? parseDimensions(clause) : null;
-  const preset = pageWord ? detectPresetSize(clause) : null;
+  const sizeIntent =
+    /\b(?:set|change|resize|make|switch|turn|convert|update|use|choose|select|fit|size|new)\b/i.test(
+      clause,
+    ) ||
+    /\b(?:to|as|into)\s+(?:a\s+|an\s+|the\s+)?(?:a4|a3|letter|legal|hd|4k|poster|square|story)\b/i.test(
+      clause,
+    );
+  const preset = pageWord && sizeIntent ? detectPresetSize(clause) : null;
   const hasSizeRequest = Boolean(dims || preset);
   const hasBackground = backgroundRequested;
   const hasOrientation = orientationVerb;
@@ -1000,29 +1063,251 @@ function handlePageClause(clause: string, state: PlanState): boolean {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Document & page commands                                                    */
+/* -------------------------------------------------------------------------- */
+
+function handleDocumentClause(clause: string, state: PlanState): boolean {
+  if (!/\b(?:document|file|project)\b/i.test(clause)) return false;
+  const renameIntent =
+    /\b(?:rename|retitle|call|name)\b/i.test(clause) &&
+    /\b(?:to|as)\b/i.test(clause);
+  const setIntent =
+    /\b(?:document|file|project)\s+name\b.*\b(?:to|as|=|:)/i.test(clause);
+  if (!renameIntent && !setIntent) return false;
+
+  const quoted = extractQuoted(clause);
+  let name: string | null = quoted[0] ?? null;
+  if (!name) {
+    const match = /\b(?:to|as)\b\s+(.+)$/i.exec(clause);
+    if (match) {
+      name = cleanPhrase(stripStyleTail(match[1]).replace(/[.,;]+$/, "")).slice(
+        0,
+        120,
+      );
+    }
+  }
+  if (!name) {
+    state.notes.push(
+      "Give the document a name, for example “rename document to Launch”.",
+    );
+    return true;
+  }
+  add(state, "Rename document", `“${name}”`, {
+    type: "rename-document",
+    name,
+  });
+  return true;
+}
+
+function extractPageName(clause: string): string | null {
+  const quoted = extractQuoted(clause);
+  if (quoted[0]) return quoted[0].slice(0, 80);
+  const match =
+    /\b(?:rename|retitle|name|call)\b.*?\b(?:to|as)\b\s+(.+)$/i.exec(clause) ??
+    /\bpage\s+(?:name|title)\s*(?:to|=|:)?\s*(.+)$/i.exec(clause);
+  if (!match) return null;
+  const raw = cleanPhrase(stripStyleTail(match[1]).replace(/[.,;]+$/, ""));
+  return raw ? raw.slice(0, 80) : null;
+}
+
+function handlePagesClause(clause: string, state: PlanState): boolean {
+  if (!/\bpages?\b/i.test(clause)) {
+    if (
+      state.pendingPageRename &&
+      /^(?:please\s+)?(?:rename|name|call|retitle|title)\b/i.test(clause.trim()) &&
+      /\b(?:to|as)\b/i.test(clause)
+    ) {
+      const name = extractPageName(clause);
+      if (name) {
+        add(state, "Rename page", `“${name}”`, { type: "rename-page", name });
+        state.pendingPageRename = false;
+        return true;
+      }
+    }
+    state.pendingPageRename = false;
+    return false;
+  }
+  if (
+    /\b(?:background|backdrop|portrait|landscape|preset|size|width|height|a4|a3|letter|legal|hd|4k)\b/i.test(
+      clause,
+    )
+  ) {
+    return false;
+  }
+
+  // Rename page
+  if (
+    /\b(?:rename|retitle|name|call)\b/i.test(clause) &&
+    /\bpage\b/i.test(clause) &&
+    !/\b(?:add|create|insert|duplicate|copy|clone|delete|remove|switch|go|next|previous)\b/i.test(
+      clause,
+    )
+  ) {
+    const name = extractPageName(clause);
+    if (!name) {
+      state.notes.push(
+        "Give the page a new name, for example “rename page to Cover”.",
+      );
+      return true;
+    }
+    add(state, "Rename page", `“${name}”`, { type: "rename-page", name });
+    return true;
+  }
+
+  // Add page
+  if (
+    /\b(?:add|create|insert|make|build)\s+(?:a\s+|an\s+|another\s+|new\s+|blank\s+)*(?:page|pages)\b(?!\s+(?:title|name|number|size|background|border|shadow|heading|text)s?\b)/i.test(
+      clause,
+    ) ||
+    /\b(?:new|another|blank)\s+page\b/i.test(clause)
+  ) {
+    add(state, "Add page", "Blank page after the current page", {
+      type: "add-page",
+    });
+    const namedMatch =
+      /\b(?:named|called|titled)\s+(.+)$/i.exec(clause);
+    if (namedMatch) {
+      const quoted = extractQuoted(clause);
+      const raw = quoted[0] ?? cleanPhrase(stripStyleTail(namedMatch[1]));
+      const name = raw.slice(0, 80);
+      if (name) {
+        add(state, "Rename page", `“${name}”`, { type: "rename-page", name });
+      }
+    }
+    state.hasPendingLast = false;
+    state.pendingSelection = false;
+    state.pendingPageRename = !namedMatch;
+    state.lastTarget = undefined;
+    return true;
+  }
+
+  // Duplicate page
+  if (
+    /\b(?:duplicate|copy|clone)\s+(?:the\s+|this\s+|current\s+|active\s+)?page\b/i.test(
+      clause,
+    )
+  ) {
+    add(state, "Duplicate page", "Copy the current page", {
+      type: "duplicate-page",
+    });
+    state.pendingPageRename = true;
+    return true;
+  }
+
+  // Delete page
+  if (
+    /\b(?:delete|remove)\s+(?:the\s+|this\s+|current\s+|active\s+)?page\b/i.test(
+      clause,
+    )
+  ) {
+    if ((state.context.pages?.length ?? 1) <= 1) {
+      state.notes.push("A document needs at least one page, so this page can't be deleted.");
+      return true;
+    }
+    add(state, "Delete page", "Remove the current page", {
+      type: "delete-page",
+    });
+    return true;
+  }
+
+  // Switch page
+  const pages = state.context.pages ?? [];
+  const activeIndex = Math.max(
+    0,
+    pages.findIndex((page) => page.id === state.context.activePageId),
+  );
+  let targetPage: number | null = null;
+  const numbered = /\bpage\s*(\d{1,3})\b/i.exec(clause);
+  if (numbered && /\b(?:go|switch|jump|open|select|show|view|turn\s+to|move\s+to)\b/i.test(clause)) {
+    targetPage = Number(numbered[1]);
+  } else if (/\b(?:next|following)\s+page\b/i.test(clause)) {
+    targetPage = activeIndex + 2;
+  } else if (/\b(?:previous|prev|prior)\s+page\b/i.test(clause)) {
+    targetPage = activeIndex;
+  } else if (/\blast\s+page\b/i.test(clause)) {
+    targetPage = pages.length > 0 ? pages.length : 1;
+  } else if (/\bfirst\s+page\b/i.test(clause)) {
+    targetPage = 1;
+  }
+
+  if (targetPage !== null) {
+    if (!Number.isFinite(targetPage) || targetPage < 1) {
+      state.notes.push("There is no previous page.");
+      return true;
+    }
+    if (pages.length > 0 && targetPage > pages.length) {
+      state.notes.push(
+        `This document has ${pages.length} ${pages.length === 1 ? "page" : "pages"}.`,
+      );
+      return true;
+    }
+    add(state, "Switch page", `Page ${targetPage}`, {
+      type: "select-page",
+      page: targetPage,
+    });
+    state.hasPendingLast = false;
+    state.lastTarget = undefined;
+    return true;
+  }
+
+  return false;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Arrangement, selection & duplicate/delete commands                          */
 /* -------------------------------------------------------------------------- */
 
 function handleAlignClause(clause: string, state: PlanState): boolean {
-  if (/\b(?:text\s+align|align\s+text|text-align)\b/i.test(clause)) return false;
+  if (
+    /\b(?:text\s+align(?:ment)?|align\s+text|text-align|alignment\s+of\s+(?:the\s+)?text)\b/i.test(
+      clause,
+    ) ||
+    /\b(?:center|centre)\s+(?:the\s+)?text\b/i.test(clause)
+  ) {
+    return false;
+  }
   const isAlign =
-    /\balign(?:ed|ing)?\b|\bcentre\b/i.test(clause) ||
+    /\balign(?:ed|ing|ment)?\b|\bcentre\b/i.test(clause) ||
     /\bcenter\b/i.test(clause) ||
     /\b(?:move|put|bring|place)\b.*\b(?:center|centre|middle)\b/i.test(clause);
   if (!isAlign) return false;
 
   const lower = clause.toLowerCase();
-  const wantsPage = /\b(?:page|artboard|canvas)\b/i.test(clause);
-  const modes: ("left" | "hcenter" | "right" | "top" | "vcenter" | "bottom")[] = [];
+  const wantsPage = /\b(?:page|artboard|canvas)\b/i.test(lower);
   const horizontal = /\bhorizontal(?:ly)?\b/i.test(lower);
   const vertical = /\bvertical(?:ly)?\b/i.test(lower);
+
+  // "Make the title centered" is paragraph alignment, not moving the layer.
+  if (
+    /\b(?:centered|centred)\b/i.test(lower) &&
+    !wantsPage &&
+    !horizontal &&
+    !vertical &&
+    !/\b(?:left|right|top|bottom|middle)\b/i.test(lower)
+  ) {
+    const probe = parseTarget(clause, state, false);
+    if (probe.target) {
+      const types = targetAllTypes(probe.target, state.context);
+      if (types.length > 0 && types.every((type) => type === "text")) {
+        return false;
+      }
+    }
+  }
+
+  const modes: ("left" | "hcenter" | "right" | "top" | "vcenter" | "bottom")[] = [];
   const bothCenter =
-    /\b(?:center|centre)\s+(?:on|in|to)\s+(?:the\s+)?(?:page|artboard|canvas)\b/i.test(lower) ||
+    /\b(?:center|centre)\s+(?:of\s+)?(?:the\s+)?(?:page|artboard|canvas)\b/i.test(lower) ||
+    /\b(?:page|artboard|canvas)\s+(?:center|centre|middle)\b/i.test(lower) ||
+    /\b(?:center|centre)\b.*\b(?:on|in|within)\s+(?:the\s+)?(?:page|artboard|canvas)\b/i.test(lower) ||
     /\b(?:center|centre)\s+(?:it|them|the\s+selection|selection)\b/i.test(lower) ||
     /\b(?:move|put|bring|place)\b.*\bto\s+(?:the\s+)?(?:center|centre|middle)\b/i.test(lower) ||
-    (/\b(?:center|centre)\b/i.test(lower) && wantsPage && !horizontal && !vertical && /\b(?:it|them|selection|layer|layers|shape|shapes)\b/i.test(lower));
+    (/\b(?:center|centre)\b/i.test(lower) &&
+      wantsPage &&
+      !horizontal &&
+      !vertical &&
+      /\b(?:it|them|selection|layer|layers|shape|shapes)\b/i.test(lower));
 
-  if (bothCenter) {
+  if (bothCenter && !horizontal && !vertical) {
     modes.push("hcenter", "vcenter");
   } else {
     if (/\bleft\b|\bstart\b/i.test(lower)) modes.push("left");
@@ -1065,6 +1350,53 @@ function handleAlignClause(clause: string, state: PlanState): boolean {
   state.hasPendingLast = false;
   state.pendingSelection = true;
   state.lastTarget = target;
+  return true;
+}
+
+function handleReorderClause(clause: string, state: PlanState): boolean {
+  const forward =
+    /\b(?:bring|move|send|put|take)\b.*\bforward\b/i.test(clause) ||
+    /\b(?:one|1)\s+(?:layer\s+|step\s+)?(?:up|forward)\b/i.test(clause) ||
+    /\bup\s+(?:one|1)\s+layer\b/i.test(clause);
+  const backward =
+    /\b(?:bring|move|send|put|take)\b.*\bbackward\b/i.test(clause) ||
+    /\b(?:one|1)\s+(?:layer\s+|step\s+)?(?:down|backward)\b/i.test(clause) ||
+    /\bdown\s+(?:one|1)\s+layer\b/i.test(clause);
+  const front = /\b(?:to\s+(?:the\s+)?)?front\b|\bforeground\b/i.test(clause);
+  const back =
+    /\b(?:to\s+(?:the\s+)?)?back\b/i.test(clause) ||
+    /\bbehind\s+(?:everything|all)\b/i.test(clause);
+  const position: "front" | "back" | "forward" | "backward" | null = forward
+    ? "forward"
+    : backward
+      ? "backward"
+      : front
+        ? "front"
+        : back
+          ? "back"
+          : null;
+  if (!position) return false;
+
+  const { target } = parseTarget(clause, state, false);
+  if (!target) {
+    state.notes.push("Select a layer before changing its stacking order.");
+    return true;
+  }
+
+  const labels = {
+    front: "front",
+    back: "back",
+    forward: "forward",
+    backward: "backward",
+  } as const;
+  add(state, "Reorder layers", `${describeTarget(target)} → ${labels[position]}`, {
+    type: "reorder-target",
+    position,
+    target,
+  });
+  state.lastTarget = { kind: "selection" };
+  state.hasPendingLast = false;
+  state.pendingSelection = true;
   return true;
 }
 
@@ -1346,10 +1678,16 @@ function handleUpdateClause(clause: string, state: PlanState): boolean {
     touched = true;
   }
 
-  // Typography
-  const fontSizeMatch =
-    /\b(?:font\s*size|text\s*size|size)\s*(?:to|of|=)?\s*(\d{1,3})\b/i.exec(clause) ??
-    /\b(\d{1,3})\s*px\b/i.exec(clause);
+  // Typography (font size only applies to text layers)
+  const textTargets =
+    typeSet.size === 0 ||
+    (typeSet.has("text") &&
+      Array.from(typeSet).every((type) => type === "text"));
+  const fontSizeMatch = textTargets
+    ? /\b(?:font\s*size|text\s*size)\s*(?:to|of|=)?\s*(\d{1,3})\b/i.exec(clause) ??
+      /\b(?:size)\s*(?:to|of|=)?\s*(\d{1,3})\b/i.exec(clause) ??
+      /\b(\d{1,3})\s*px\b/i.exec(clause)
+    : null;
   if (fontSizeMatch && !/\b(?:qr|barcode|module)\b/i.test(clause)) {
     patch.fontSize = Math.min(500, Math.max(4, Number(fontSizeMatch[1])));
     touched = true;
@@ -1384,7 +1722,12 @@ function handleUpdateClause(clause: string, state: PlanState): boolean {
     }
   }
   const textAlignMatch =
-    /\b(?:text\s+align|align\s+text|text-align)\s+(left|center|centre|right)\b/i.exec(clause) ??
+    /\b(?:text\s+align(?:ment)?|align\s+text|text-align)\b\s*(?:(?:to|of|=|:)\s*)?(left|center|centre|right)\b/i.exec(
+      clause,
+    ) ??
+    /\balign(?:ment)?\s+(?:of\s+)?(?:the\s+)?text\b\s*(?:to|as|=|:)?\s*(left|center|centre|right)\b/i.exec(
+      clause,
+    ) ??
     /\b(?:center|centre)\s+(?:the\s+)?text\b/i.exec(clause) ??
     /\b(?:right|left)[\s-]align\s+(?:the\s+)?text\b/i.exec(clause) ??
     /\b(?:centered|centred)\b/i.exec(clause);
@@ -1611,6 +1954,7 @@ export function createLocalPlan(
     notes: [],
     hasPendingLast: false,
     pendingSelection: false,
+    pendingPageRename: false,
     lastClauseCreated: false,
     createdCount: 0,
   };
@@ -1628,6 +1972,16 @@ export function createLocalPlan(
     ).length;
     state.lastClauseCreated = false;
 
+    if (handleDocumentClause(clause, state)) {
+      state.lastClauseCreated = false;
+      continue;
+    }
+
+    if (handlePagesClause(clause, state)) {
+      state.lastClauseCreated = false;
+      continue;
+    }
+
     if (handlePageClause(clause, state)) {
       state.lastClauseCreated = false;
       continue;
@@ -1644,6 +1998,7 @@ export function createLocalPlan(
     if (handleSelectClause(clause, state)) continue;
     if (handleAlignClause(clause, state)) continue;
     if (handleArrangeClause(clause, state)) continue;
+    if (handleReorderClause(clause, state)) continue;
     if (handleDuplicateClause(clause, state)) continue;
     if (handleDeleteClause(clause, state)) continue;
     if (handleUpdateClause(clause, state)) continue;
@@ -1697,6 +2052,9 @@ export const PLANNER_EXAMPLES: string[] = [
   "Add a QR code for https://vectorpilot.app at the bottom right and a barcode 590123412345 as EAN-13.",
   "Create a business card for Jane Doe, Creative Director, with email jane@studio.com.",
   "Distribute the selected layers horizontally, then align them to the top.",
-  "Set the page to portrait, make the background cream, and add a title saying “Hello”.",
-  "Rename the title to “Hero” and resize it to 640x200.",
+  "Set the page to portrait, make the background cream, and add a title saying \"Hello\".",
+  "Rename the title to \"Hero\" and resize it to 640x200.",
+  "Align the title to the center of the page, then bring the card to the front.",
+  "Add a page and rename it to \"Cover\".",
+  "Rename this document to \"Launch Kit\".",
 ];
