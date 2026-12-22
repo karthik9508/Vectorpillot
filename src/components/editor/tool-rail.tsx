@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Barcode,
   ChevronRight,
@@ -40,9 +40,10 @@ const SHAPE_TOOLS: ToolItem[] = [
   { tool: "text", label: "Text", shortcut: "T", icon: Type },
 ];
 
+/** Barcode and QR code share one rail button with a flyout for each tool. */
 const CODE_TOOLS: ToolItem[] = [
-  { tool: "barcode", label: "Barcode", shortcut: "B", icon: Barcode },
   { tool: "qr", label: "QR code", shortcut: "Q", icon: QrCode },
+  { tool: "barcode", label: "Barcode", shortcut: "B", icon: Barcode },
 ];
 
 /** Line, pen and pencil share one rail button with a flyout for each tool. */
@@ -51,6 +52,38 @@ const DRAWING_TOOLS: ToolItem[] = [
   { tool: "pen", label: "Pen", shortcut: "P", icon: PenTool },
   { tool: "pencil", label: "Pencil", shortcut: "N", icon: Pencil },
 ];
+
+function railButtonClass(active: boolean): string {
+  return `group relative grid size-10 place-items-center rounded-xl transition-colors ${
+    active
+      ? "bg-[#ff6b57] text-white shadow-lg shadow-[#ff6b57]/25"
+      : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+  }`;
+}
+
+/** Combined QR-code + barcode glyph used by the single rail "Code" button. */
+function CodeToolsIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <rect x="3" y="3" width="7" height="7" rx="1.25" />
+      <rect x="5.25" y="5.25" width="2.5" height="2.5" rx="0.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.25" />
+      <rect x="5.25" y="16.25" width="2.5" height="2.5" rx="0.5" />
+      <path d="M14 3v18" />
+      <path d="M17.25 3v18" />
+      <path d="M20.5 3v18" />
+    </svg>
+  );
+}
 
 function ToolButton({ item, active }: { item: ToolItem; active: boolean }) {
   const setTool = useEditorStore((state) => state.setTool);
@@ -63,39 +96,98 @@ function ToolButton({ item, active }: { item: ToolItem; active: boolean }) {
       title={`${item.label} (${item.shortcut})`}
       aria-label={`${item.label} (${item.shortcut})`}
       aria-pressed={active}
-      className={`group relative grid size-10 place-items-center rounded-xl transition-colors ${
-        active
-          ? "bg-[#ff6b57] text-white shadow-lg shadow-[#ff6b57]/25"
-          : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
-      }`}
+      className={railButtonClass(active)}
     >
       <Icon className="size-[18px]" strokeWidth={1.75} />
     </button>
   );
 }
 
-export function ToolRail() {
+function ToolFlyoutMenu({
+  label,
+  heading,
+  items,
+  onSelect,
+}: {
+  label: string;
+  heading: string;
+  items: ToolItem[];
+  onSelect: (tool: Tool) => void;
+}) {
   const activeTool = useEditorStore((state) => state.tool);
-  const setTool = useEditorStore((state) => state.setTool);
 
-  const [drawingOpen, setDrawingOpen] = useState(false);
-  const drawingRef = useRef<HTMLDivElement | null>(null);
+  return (
+    <div
+      role="menu"
+      aria-label={label}
+      className="absolute left-full top-0 z-30 ml-2 w-44 rounded-xl border border-white/10 bg-[#171a21] p-1.5 shadow-[0_18px_45px_-15px_rgba(0,0,0,0.9)]"
+    >
+      <p className="px-2 pb-1 pt-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+        {heading}
+      </p>
 
-  const activeDrawingTool = DRAWING_TOOLS.find(
-    (item) => item.tool === activeTool,
+      {items.map((item) => {
+        const Icon = item.icon;
+        const isActive = item.tool === activeTool;
+
+        return (
+          <button
+            key={item.tool}
+            type="button"
+            role="menuitemradio"
+            aria-checked={isActive}
+            onClick={() => onSelect(item.tool)}
+            className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors ${
+              isActive
+                ? "bg-[#ff6b57]/15 text-[#ff8b7b]"
+                : "text-zinc-300 hover:bg-white/5 hover:text-zinc-100"
+            }`}
+          >
+            <Icon className="size-4 shrink-0" strokeWidth={1.75} />
+            <span className="text-xs font-medium">{item.label}</span>
+            <kbd className="ml-auto rounded border border-white/10 bg-white/5 px-1 font-sans text-[10px] text-zinc-500">
+              {item.shortcut}
+            </kbd>
+          </button>
+        );
+      })}
+    </div>
   );
-  const DrawingIcon = activeDrawingTool?.icon ?? PenTool;
+}
 
-  // Close the flyout on an outside press or Escape, like a native menu.
+/** Combined rail button that opens a flyout menu and closes on outside press/Esc. */
+function ToolFlyoutButton({
+  title,
+  label,
+  menuLabel,
+  heading,
+  items,
+  defaultTool,
+  active,
+  trigger,
+}: {
+  title: string;
+  label: string;
+  menuLabel: string;
+  heading: string;
+  items: ToolItem[];
+  defaultTool: Tool;
+  active: boolean;
+  trigger: ReactNode;
+}) {
+  const setTool = useEditorStore((state) => state.setTool);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
-    if (!drawingOpen) return;
+    if (!open) return;
 
     const onPointerDown = (event: PointerEvent) => {
-      if (drawingRef.current?.contains(event.target as Node)) return;
-      setDrawingOpen(false);
+      if (ref.current?.contains(event.target as Node)) return;
+      setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDrawingOpen(false);
+      if (event.key === "Escape") setOpen(false);
     };
 
     window.addEventListener("pointerdown", onPointerDown);
@@ -104,7 +196,53 @@ export function ToolRail() {
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [drawingOpen]);
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative flex flex-col items-center">
+      <button
+        type="button"
+        onClick={() => {
+          if (!active) setTool(defaultTool);
+          setOpen((value) => !value);
+        }}
+        title={title}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className={railButtonClass(active)}
+      >
+        {trigger}
+        <ChevronRight
+          aria-hidden="true"
+          className="absolute bottom-1 right-1 size-2.5 opacity-70"
+          strokeWidth={2.5}
+        />
+      </button>
+
+      {open && (
+        <ToolFlyoutMenu
+          label={menuLabel}
+          heading={heading}
+          items={items}
+          onSelect={(tool) => {
+            setTool(tool);
+            setOpen(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export function ToolRail() {
+  const activeTool = useEditorStore((state) => state.tool);
+
+  const activeDrawingTool = DRAWING_TOOLS.find(
+    (item) => item.tool === activeTool,
+  );
+  const DrawingIcon = activeDrawingTool?.icon ?? PenTool;
+  const activeCodeTool = CODE_TOOLS.some((item) => item.tool === activeTool);
 
   return (
     <nav
@@ -145,86 +283,33 @@ export function ToolRail() {
 
       <div
         role="group"
-        aria-label="Barcodes and QR codes"
+        aria-label="Code tools"
         className="flex flex-col items-center gap-1"
       >
-        {CODE_TOOLS.map((item) => (
-          <ToolButton
-            key={item.tool}
-            item={item}
-            active={item.tool === activeTool}
-          />
-        ))}
+        <ToolFlyoutButton
+          title="Code — QR code & barcode (Q / B)"
+          label="Code tools — QR code and barcode"
+          menuLabel="Code tools"
+          heading="Code"
+          items={CODE_TOOLS}
+          defaultTool="qr"
+          active={activeCodeTool}
+          trigger={<CodeToolsIcon className="size-[18px]" />}
+        />
       </div>
 
       <div className="my-1 h-px w-8 bg-white/10" aria-hidden="true" />
 
-      <div ref={drawingRef} className="relative flex flex-col items-center">
-        <button
-          type="button"
-          onClick={() => {
-            if (!activeDrawingTool) setTool("pen");
-            setDrawingOpen((open) => !open);
-          }}
-          title="Line, pen & pencil"
-          aria-label="Line, pen & pencil tools"
-          aria-haspopup="menu"
-          aria-expanded={drawingOpen}
-          className={`group relative grid size-10 place-items-center rounded-xl transition-colors ${
-            activeDrawingTool
-              ? "bg-[#ff6b57] text-white shadow-lg shadow-[#ff6b57]/25"
-              : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
-          }`}
-        >
-          <DrawingIcon className="size-[18px]" strokeWidth={1.75} />
-          <ChevronRight
-            aria-hidden="true"
-            className="absolute bottom-1 right-1 size-2.5 opacity-70"
-            strokeWidth={2.5}
-          />
-        </button>
-
-        {drawingOpen && (
-          <div
-            role="menu"
-            aria-label="Drawing tools"
-            className="absolute left-full top-0 z-30 ml-2 w-44 rounded-xl border border-white/10 bg-[#171a21] p-1.5 shadow-[0_18px_45px_-15px_rgba(0,0,0,0.9)]"
-          >
-            <p className="px-2 pb-1 pt-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-              Drawing
-            </p>
-
-            {DRAWING_TOOLS.map((item) => {
-              const Icon = item.icon;
-              const isActive = item.tool === activeTool;
-
-              return (
-                <button
-                  key={item.tool}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={isActive}
-                  onClick={() => {
-                    setTool(item.tool);
-                    setDrawingOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors ${
-                    isActive
-                      ? "bg-[#ff6b57]/15 text-[#ff8b7b]"
-                      : "text-zinc-300 hover:bg-white/5 hover:text-zinc-100"
-                  }`}
-                >
-                  <Icon className="size-4 shrink-0" strokeWidth={1.75} />
-                  <span className="text-xs font-medium">{item.label}</span>
-                  <kbd className="ml-auto rounded border border-white/10 bg-white/5 px-1 font-sans text-[10px] text-zinc-500">
-                    {item.shortcut}
-                  </kbd>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      <ToolFlyoutButton
+        title="Line, pen & pencil"
+        label="Line, pen & pencil tools"
+        menuLabel="Drawing tools"
+        heading="Drawing"
+        items={DRAWING_TOOLS}
+        defaultTool="pen"
+        active={Boolean(activeDrawingTool)}
+        trigger={<DrawingIcon className="size-[18px]" strokeWidth={1.75} />}
+      />
 
       <div className="mt-auto px-2 text-center text-[9px] leading-tight text-zinc-600">
         <span className="block">Space</span>

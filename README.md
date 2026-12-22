@@ -18,9 +18,10 @@ Postgres with row-level security.
 
 - Infinite dotted workspace with a centered artboard (`1200 × 800` by default)
 - Tools: Select (`V`), Pan (`H`), Rectangle (`R`), Ellipse (`O`), Polygon (`Y`),
-  Star (`S`), Text (`T`), Barcode (`B`), QR code (`Q`), plus a grouped
-  **Line / Pen / Pencil** button with a flyout menu (`L` / `P` / `N`); the
-  button shows the active drawing tool's icon
+  Star (`S`), Text (`T`), plus two grouped rail buttons with flyout menus:
+  **Code** (combined QR + barcode icon; `Q` QR code / `B` barcode) and
+  **Line / Pen / Pencil** (`L` / `P` / `N`); the drawing button shows the active
+  drawing tool's icon
 - **Pen tool**: click to place anchors, click-drag to pull out mirrored Bézier
   handles, click the first anchor to close the contour, `Enter` or double-click
   to finish an open path, `Esc` to cancel
