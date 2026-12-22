@@ -4,8 +4,9 @@ import { requireAuthContext } from "@/lib/auth/server";
 import { getBillingStatus } from "@/lib/billing/server";
 
 export const metadata: Metadata = {
-  title: "Studio — VectorPilot",
+  title: "Studio",
   description: "Your VectorPilot vector design workspace.",
+  robots: { index: false, follow: false },
 };
 
 // The editor renders per-account, so it is intentionally request-time.

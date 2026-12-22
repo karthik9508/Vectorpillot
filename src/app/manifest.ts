@@ -3,10 +3,10 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "VectorPilot — Vector Studio",
+    name: "VectorPilot — Online Graphic Design & AI Vector Design App",
     short_name: "VectorPilot",
     description:
-      "A browser-based vector design studio with an AI design agent, print-ready QR and barcode tools, and SVG, PNG and PDF export.",
+      "Online graphic design and AI vector design in your browser, with QR and barcode tools, multi-page documents and SVG, PNG and PDF export.",
     start_url: "/editor",
     scope: "/",
     display: "standalone",

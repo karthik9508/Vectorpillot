@@ -3,6 +3,16 @@ import Link from "next/link";
 import { AppIcon } from "@/components/brand/app-icon";
 import { BILLING_PRICING, formatInr } from "@/lib/billing/plans";
 import {
+  buildLandingJsonLd,
+  LANDING_FAQ,
+  serializeJsonLd,
+  SITE_DESCRIPTION,
+  SITE_KEYWORDS,
+  SITE_NAME,
+  SITE_TITLE,
+  SITE_URL,
+} from "@/lib/seo";
+import {
   ArrowRight,
   Barcode,
   Braces,
@@ -15,6 +25,7 @@ import {
   LockKeyhole,
   MousePointer2,
   PenTool,
+  Plus,
   Printer,
   QrCode,
   Shapes,
@@ -25,9 +36,30 @@ import {
 } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "VectorPilot — Design vectors at the speed of thought",
-  description:
-    "VectorPilot is a browser-based vector studio with an AI design agent, print-ready QR and barcode generation, and SVG, PNG and PDF export.",
+  title: { absolute: SITE_TITLE },
+  description: SITE_DESCRIPTION,
+  keywords: [
+    ...SITE_KEYWORDS,
+    "free graphic design app",
+    "AI design agent",
+    "vector graphics editor",
+    "online logo maker",
+    "AI poster maker",
+  ],
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    locale: "en_US",
+    url: SITE_URL,
+    siteName: SITE_NAME,
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
 };
 
 const FEATURES = [
@@ -159,8 +191,15 @@ const PRICING_TIERS = [
 ];
 
 export default function LandingPage() {
+  const jsonLd = buildLandingJsonLd();
+
   return (
     <div className="min-h-dvh overflow-x-hidden bg-[#080a0e] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-zinc-200 selection:bg-[#ff6b57]/35 selection:text-white">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
+      />
+
       {/* Header */}
       <header className="sticky top-0 z-50 border-b border-white/5 bg-[#080a0e]/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-8">
@@ -183,6 +222,9 @@ export default function LandingPage() {
             </a>
             <a href="#pricing" className="transition-colors hover:text-white">
               Pricing
+            </a>
+            <a href="#faq" className="transition-colors hover:text-white">
+              FAQ
             </a>
           </nav>
 
@@ -222,20 +264,21 @@ export default function LandingPage() {
                 <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#ff8a76] opacity-70" />
                 <span className="relative inline-flex size-1.5 rounded-full bg-[#ff8a76]" />
               </span>
-              AI design agent now built in
+              AI graphic design agent now built in
             </div>
 
             <h1 className="mt-6 max-w-2xl text-4xl font-semibold leading-[1.06] tracking-[-0.03em] text-white sm:text-5xl lg:text-[64px]">
-              Vector design that keeps pace with{" "}
+              Online graphic design &amp; vector design,{" "}
               <span className="bg-gradient-to-r from-[#ffb3a6] via-[#ff7d69] to-[#ff5a3f] bg-clip-text text-transparent">
-                your ideas.
+                powered by AI.
               </span>
             </h1>
 
             <p className="mt-6 max-w-xl text-base leading-relaxed text-zinc-400 sm:text-lg">
-              VectorPilot is a browser-based studio for posters, social graphics,
-              print layouts and scannable codes. Draw it yourself or describe it
-              to the AI agent — then refine every layer on the canvas.
+              VectorPilot is an online graphic design app for vector designs —
+              posters, logos, social graphics, print layouts and scannable
+              codes. Draw it yourself or let the AI graphic design agent start
+              the layout from a prompt, then refine every layer on the canvas.
             </p>
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
@@ -490,11 +533,13 @@ export default function LandingPage() {
               Everything in one canvas
             </p>
             <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] text-white sm:text-4xl">
-              Serious vector tools, without the learning curve.
+              Online graphic design and vector tools, without the learning
+              curve.
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-zinc-400 sm:text-base">
               From quick social graphics to print-ready code sheets, VectorPilot
-              keeps the workflow focused on making the thing.
+              keeps your online graphic design workflow focused on making the
+              thing.
             </p>
           </div>
 
@@ -539,15 +584,16 @@ export default function LandingPage() {
           <div>
             <p className="inline-flex items-center gap-2 rounded-full border border-[#ff6b57]/20 bg-[#ff6b57]/10 px-3 py-1 text-[11px] font-medium text-[#ff9a8c]">
               <Sparkles className="size-3" strokeWidth={2} />
-              AI design agent
+              AI graphic design agent
             </p>
             <h2 className="mt-5 max-w-xl text-3xl font-semibold tracking-[-0.025em] text-white sm:text-4xl">
               Describe the design. Review the plan. Make it yours.
             </h2>
             <p className="mt-4 max-w-lg text-sm leading-relaxed text-zinc-400 sm:text-base">
-              The agent never makes surprise changes. It turns your request into
-              a readable list of editor actions, applies them through the same
-              history as manual edits, and stays editable layer by layer.
+              VectorPilot&apos;s AI graphic design agent never makes surprise
+              changes. It turns your prompt into a readable list of editor
+              actions, applies them through the same history as manual edits,
+              and keeps every layer editable.
             </p>
 
             <ul className="mt-7 space-y-3">
@@ -655,6 +701,10 @@ export default function LandingPage() {
             <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] text-white sm:text-4xl">
               From first idea to finished file in three moves.
             </h2>
+            <p className="mt-4 text-sm leading-relaxed text-zinc-400 sm:text-base">
+              Three steps from a blank artboard or an AI prompt to a finished
+              vector design file ready for screen or print.
+            </p>
           </div>
 
           <div className="mt-14 grid gap-5 md:grid-cols-3">
@@ -803,8 +853,47 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* FAQ */}
+      <section id="faq" className="scroll-mt-20 py-24 sm:py-28">
+        <div className="mx-auto max-w-3xl px-5 sm:px-8">
+          <div className="text-center">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#ff8f7f]">
+              FAQ
+            </p>
+            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] text-white sm:text-4xl">
+              Online graphic design questions, answered.
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-zinc-400 sm:text-base">
+              Everything you need to know about using VectorPilot as your vector
+              design app and AI graphic design tool.
+            </p>
+          </div>
+
+          <div className="mt-10 space-y-3">
+            {LANDING_FAQ.map((item, index) => (
+              <details
+                key={item.question}
+                open={index === 0}
+                className="group rounded-2xl border border-white/8 bg-white/[0.025] px-5 py-4 transition-colors open:border-white/15 open:bg-white/[0.04]"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-medium text-zinc-100 [&::-webkit-details-marker]:hidden">
+                  {item.question}
+                  <Plus
+                    className="size-4 shrink-0 text-zinc-500 transition-transform group-open:rotate-45 group-open:text-[#ff9a8c]"
+                    strokeWidth={1.75}
+                  />
+                </summary>
+                <p className="mt-3 text-sm leading-relaxed text-zinc-400">
+                  {item.answer}
+                </p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* CTA */}
-      <section className="px-5 pb-24 pt-24 sm:px-8 sm:pb-28 sm:pt-28">
+      <section className="border-t border-white/5 px-5 pb-24 pt-24 sm:px-8 sm:pb-28 sm:pt-28">
         <div className="relative mx-auto max-w-5xl overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#1a1214] via-[#11141b] to-[#0e1218] px-6 py-12 text-center shadow-2xl shadow-black/40 sm:px-12 sm:py-16">
           <div
             aria-hidden
@@ -848,7 +937,9 @@ export default function LandingPage() {
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-7 text-xs text-zinc-500 sm:flex-row sm:px-8">
           <div className="flex items-center gap-2.5">
             <AppIcon className="size-6" />
-            <span>VectorPilot — Vector Studio</span>
+            <span>
+              VectorPilot — online graphic design &amp; AI vector design app
+            </span>
           </div>
           <div className="flex items-center gap-5">
             <Link href="/login" className="transition-colors hover:text-zinc-200">

@@ -5,9 +5,10 @@ import { getCurrentUser } from "@/lib/auth/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export const metadata: Metadata = {
-  title: "Sign in — VectorPilot",
+  title: "Sign in",
   description:
-    "Sign in or create a VectorPilot account to open your vector design studio.",
+    "Sign in or create a VectorPilot account to open your online graphic design studio.",
+  robots: { index: false, follow: true },
 };
 
 // Auth state lives in cookies, so this page is rendered per request.

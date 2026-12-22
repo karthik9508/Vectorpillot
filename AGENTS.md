@@ -60,6 +60,7 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 | `/api/billing/checkout`, `/api/billing/verify` | signed in | Razorpay order creation and payment verification |
 | `/api/billing/webhook` | signed | Optional Razorpay payment activation webhook |
 | `/api/health` | public | Request-time health check |
+| `/robots.txt`, `/sitemap.xml`, `/opengraph-image`, `/twitter-image` | public | SEO metadata routes (`robots.ts`, `sitemap.ts`, generated OG/Twitter image) |
 
 - `src/proxy.ts` is the Next 16 **proxy** (the replacement for `middleware.ts`).
   Do not add a `middleware.ts`. It refreshes the `@supabase/ssr` session cookies
@@ -313,6 +314,22 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   `upgrade-dialog.tsx` for plan selection + Razorpay Checkout. `/editor?upgrade=monthly|yearly`
   opens the upgrade dialog after sign-in. Keep prices and limits in
   `src/lib/billing/plans.ts` so UI and server stay in sync.
+
+## SEO
+
+- Target keywords: Graphic Design, Vector Designs App, Online Graphic Design,
+  AI Graphic Design. Keep the landing page title/description/hero/FAQ copy
+  keyword-focused without stuffing.
+- `src/lib/seo.ts` holds the canonical site URL (`NEXT_PUBLIC_SITE_URL`,
+  default `https://vectorpilot.tech`), title/description/keywords, the
+  `LANDING_FAQ` list (shared by the visible FAQ section and FAQPage JSON-LD) and
+  `buildLandingJsonLd()` (Organization, WebSite, SoftwareApplication offers,
+  FAQPage). `src/app/layout.tsx` owns `metadataBase`, title template, default
+  Open Graph/Twitter metadata and robots directives; `src/app/page.tsx` overrides
+  them for the landing page and renders the JSON-LD `<script>`.
+- `/login` and `/editor` must stay `noindex`; `/robots.txt` allows the public
+  site and disallows `/api/` and `/editor`. When adding public pages, add them
+  to `src/app/sitemap.ts` and `src/lib/seo.ts` as needed.
 
 ## Conventions
 

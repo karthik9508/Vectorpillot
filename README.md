@@ -300,6 +300,27 @@ Postgres with row-level security.
   configured" notice. `RAZORPAY_WEBHOOK_SECRET` is optional for buyers who close
   the browser before the checkout handler runs
 
+### SEO & discoverability
+
+- Target keywords: **Graphic Design**, **Vector Designs App**, **Online
+  Graphic Design** and **AI Graphic Design**. The landing page `title`,
+  description, keywords, hero/H2/FAQ copy and structured data all include these
+  phrases naturally
+- `src/lib/seo.ts` is the single source for the canonical site URL
+  (`NEXT_PUBLIC_SITE_URL`, defaulting to `https://vectorpilot.tech`), titles,
+  descriptions, keyword list, landing FAQ copy and the JSON-LD graph
+  (`Organization`, `WebSite`, `SoftwareApplication` with Free/Pro offers and
+  `FAQPage`). The visible FAQ section and `FAQPage` schema share the same
+  `LANDING_FAQ` array
+- `src/app/opengraph-image.tsx` and `twitter-image.tsx` generate the 1200×630
+  social share card; `robots.ts` allows the public site, disallows `/api/` and
+  `/editor`, and points to `sitemap.ts` (sitemap lists the landing page only)
+- `/login` and `/editor` send `noindex` robots metadata so private pages stay
+  out of search results
+- Set `GOOGLE_SITE_VERIFICATION` (or `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`) to
+  the Search Console HTML-tag token to emit the verification meta tag; it is
+  read at build time, so rebuild after changing it
+
 ### Documents & files (Stage 2)
 
 - **Save** the current design to the VectorPilot API (`Ctrl/⌘ S`), with an inline
@@ -486,6 +507,9 @@ npm run lint    # ESLint flat config
 | `POST`   | `/api/auth/logout`    | —    | Clear the session cookie                 |
 | `GET`    | `/api/auth/session`   | —    | Return the current signed-in user        |
 | `GET`    | `/api/health`         | —    | Request-time health check                |
+| `GET`    | `/robots.txt`         | —    | Crawl rules and sitemap URL              |
+| `GET`    | `/sitemap.xml`        | —    | XML sitemap of public pages              |
+| `GET`    | `/opengraph-image`, `/twitter-image` | — | Generated 1200×630 social share card |
 | `GET`    | `/api/documents`      | ✅   | List the account's document summaries    |
 | `POST`   | `/api/documents`      | ✅   | Create or update a document (upsert)     |
 | `GET`    | `/api/documents/[id]` | ✅   | Load one full document                   |
@@ -512,7 +536,12 @@ requests are length-limited and sanitized, and model responses pass through
 ## Project structure
 
 ```
-src/app/page.tsx                    Public landing page
+src/app/page.tsx                    Public landing page (SEO copy, FAQ, JSON-LD)
+src/app/robots.ts                   robots.txt (allow public, block /api + /editor)
+src/app/sitemap.ts                  sitemap.xml for public pages
+src/app/opengraph-image.tsx         Generated Open Graph share image
+src/app/twitter-image.tsx           Generated Twitter share image
+src/lib/seo.ts                      Site URL, titles, keywords, FAQ and JSON-LD
 src/app/login/page.tsx              Auth page wrapper (redirects signed-in users)
 src/app/editor/page.tsx             Protected editor entry point
 src/proxy.ts                        Supabase session refresh + /editor redirect
