@@ -1,4 +1,7 @@
 import { create } from "zustand";
+import type { BillingInterval } from "@/lib/billing/plans";
+
+export type UpgradeReason = "plans" | "limit";
 
 type UiState = {
   documentsOpen: boolean;
@@ -6,8 +9,16 @@ type UiState = {
   bulkCodesOpen: boolean;
   aiAgentOpen: boolean;
   fontsOpen: boolean;
+  upgradeOpen: boolean;
+  upgradeReason: UpgradeReason;
+  upgradeInterval: BillingInterval | null;
   openDocuments: () => void;
   closeDocuments: () => void;
+  openUpgrade: (
+    reason?: UpgradeReason,
+    interval?: BillingInterval | null,
+  ) => void;
+  closeUpgrade: () => void;
   openPageSetup: () => void;
   closePageSetup: () => void;
   openBulkCodes: () => void;
@@ -24,8 +35,18 @@ export const useUiStore = create<UiState>()((set) => ({
   bulkCodesOpen: false,
   aiAgentOpen: false,
   fontsOpen: false,
+  upgradeOpen: false,
+  upgradeReason: "plans",
+  upgradeInterval: null,
   openDocuments: () => set({ documentsOpen: true }),
   closeDocuments: () => set({ documentsOpen: false }),
+  openUpgrade: (reason = "plans", interval = null) =>
+    set({
+      upgradeOpen: true,
+      upgradeReason: reason,
+      upgradeInterval: interval,
+    }),
+  closeUpgrade: () => set({ upgradeOpen: false }),
   openPageSetup: () => set({ pageSetupOpen: true }),
   closePageSetup: () => set({ pageSetupOpen: false }),
   openBulkCodes: () => set({ bulkCodesOpen: true }),

@@ -2,6 +2,8 @@
 
 import { useEffect, type MouseEvent as ReactMouseEvent } from "react";
 import type { AuthUser } from "@/lib/auth/types";
+import type { BillingStatus } from "@/lib/billing/plans";
+import { useBillingStore } from "@/lib/billing/store";
 import {
   hasUnsavedChanges,
   saveCurrentDocument,
@@ -22,11 +24,20 @@ import { StatusBar } from "./status-bar";
 import { Toaster } from "./toaster";
 import { ToolRail } from "./tool-rail";
 import { Toolbar } from "./toolbar";
+import { UpgradeDialog } from "./upgrade-dialog";
 
-export function EditorShell({ user }: { user: AuthUser }) {
+export function EditorShell({
+  user,
+  billing,
+}: {
+  user: AuthUser;
+  billing: BillingStatus;
+}) {
   useEditorShortcuts();
   useUnsavedWarning();
   useCustomFonts();
+  useBillingSync(billing);
+  useUpgradeDeepLink();
 
   /**
    * The studio owns right-click: canvas, shapes and layers open the custom
@@ -64,10 +75,44 @@ export function EditorShell({ user }: { user: AuthUser }) {
       <BulkCodesDialog />
       <AiAgentDialog />
       <FontsDialog />
+      <UpgradeDialog />
       <ContextMenu />
       <Toaster />
     </div>
   );
+}
+
+/** Seeds the client billing store from the server-rendered plan status. */
+function useBillingSync(billing: BillingStatus) {
+  useEffect(() => {
+    useBillingStore.getState().setStatus(billing);
+  }, [billing]);
+}
+
+/** Opens the upgrade dialog when landing on `/editor?upgrade=monthly|yearly`. */
+function useUpgradeDeepLink() {
+  const openUpgrade = useUiStore((state) => state.openUpgrade);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const value = url.searchParams.get("upgrade")?.toLowerCase();
+    if (!value) return;
+
+    if (value === "monthly" || value === "yearly") {
+      openUpgrade("plans", value);
+    } else if (value === "1" || value === "true" || value === "pro") {
+      openUpgrade("plans");
+    } else {
+      return;
+    }
+
+    url.searchParams.delete("upgrade");
+    window.history.replaceState(
+      {},
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  }, [openUpgrade]);
 }
 
 /** Loads browser-installed fonts and re-renders text when faces finish loading. */

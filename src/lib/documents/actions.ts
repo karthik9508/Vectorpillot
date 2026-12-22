@@ -6,6 +6,11 @@
  * UI components stay small.
  */
 
+import {
+  authorizeDesignExport,
+  reportExportDenied,
+  transferDraftDesignKey,
+} from "@/lib/billing/actions";
 import { createImageShape } from "@/lib/editor/factories";
 import { useEditorStore } from "@/lib/editor/store";
 import { useToastStore } from "@/lib/ui/toast";
@@ -34,6 +39,8 @@ export async function saveCurrentDocument(): Promise<boolean> {
   if (state.saveState === "saving") return false;
 
   const revision = state.revision;
+  const wasDraft = state.documentId === null;
+  const draftKey = `draft:${state.draftId}`;
   state.beginSave();
 
   try {
@@ -64,6 +71,9 @@ export async function saveCurrentDocument(): Promise<boolean> {
       updatedAt: document.updatedAt,
       revision,
     });
+    if (wasDraft) {
+      await transferDraftDesignKey(draftKey, `doc:${document.id}`);
+    }
     toast(`Saved “${document.name}”`, "success");
     return true;
   } catch (error) {
@@ -142,6 +152,13 @@ export async function deleteSavedDocument(id: string): Promise<boolean> {
 }
 
 export async function downloadDesign(format: DownloadFormat): Promise<void> {
+  const decision = await authorizeDesignExport();
+  if (!decision.allowed) {
+    const message = reportExportDenied(decision);
+    if (message) toast(message, "error");
+    return;
+  }
+
   const { documentName, shapes, artboard, pages } =
     useEditorStore.getState();
 

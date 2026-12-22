@@ -56,6 +56,9 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 | `/api/auth/signup`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/session` | public | Supabase Auth endpoints |
 | `/api/documents`, `/api/documents/[id]` | signed in | List/save and load/delete |
 | `/api/ai/status`, `/api/ai/plan` | signed in | Planner status and plan generation |
+| `/api/billing/status`, `/api/billing/export`, `/api/billing/transfer-key` | signed in | Plan status, Free export quota, draft-key transfer |
+| `/api/billing/checkout`, `/api/billing/verify` | signed in | Razorpay order creation and payment verification |
+| `/api/billing/webhook` | signed | Optional Razorpay payment activation webhook |
 | `/api/health` | public | Request-time health check |
 
 - `src/proxy.ts` is the Next 16 **proxy** (the replacement for `middleware.ts`).
@@ -97,11 +100,21 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   changing the schema, add a new numbered migration instead of editing one that
   may already be applied, then update `src/lib/documents/storage.ts` and the
   types in `src/lib/documents/model.ts`.
-- `SUPABASE_SERVICE_ROLE_KEY` is server-only and used exclusively by
-  `scripts/import-local-documents.mjs`. Never expose it to browser code.
+- `supabase/migrations/0003_vectorpilot_billing.sql` adds `public.subscriptions`,
+  `public.design_exports`, `public.billing_payments` and the `security definer`
+  RPCs `consume_design_export`, `transfer_design_export_key` and
+  `activate_pro_subscription`. It enforces the Free plan's 3 distinct design
+  exports per calendar month (Asia/Kolkata) and lets only the service role grant
+  Pro. Until this migration is applied, billing status reports `billingReady:
+  false` and exports fail open so the studio keeps working; apply it to enforce
+  the quota.
+- `SUPABASE_SERVICE_ROLE_KEY` is server-only and used by
+  `scripts/import-local-documents.mjs` and the billing routes (Pro activation).
+  Never expose it to browser code.
 - Test connectivity without secrets: `/auth/v1/settings` with the anon key, and
   querying `rest/v1/documents` (a `PGRST205` error means the migration has not
-  been applied).
+  been applied). A `PGRST205` error on `rest/v1/subscriptions` means migration
+  `0003` has not been applied.
 
 ## Documents
 
@@ -271,6 +284,36 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 - Adding an AI action means updating the action types, the sanitizer, the
   executor, the provider prompt/schema, and the offline planner.
 
+## Plans and billing
+
+- Plans: **Free** = 3 distinct design exports per calendar month (IST);
+  **Pro** = unlimited exports at ₹399/month or ₹2,999/year (INR).
+- Server enforcement lives in `src/lib/billing/server.ts` and the
+  `/api/billing/*` routes. Never trust a plan or quota value from the client;
+  the verified user comes from `getApiContext()` and usage is written by the
+  SQL RPCs.
+- Every export path (`downloadDesign` for SVG/PNG/PDF/.vectorpilot and the
+  bulk-codes PDF download) must call `authorizeDesignExport()` before generating
+  a file. A design is keyed by `doc:<documentId>` for saved documents and
+  `draft:<draftId>` for unsaved workspaces; saving a draft calls
+  `/api/billing/transfer-key` so the same design is not counted twice.
+- Razorpay is server-only (`src/lib/billing/razorpay.ts`): orders are created
+  in `/api/billing/checkout`, and `/api/billing/verify` (plus the optional
+  signed webhook) cross-checks the order and payment with Razorpay before
+  calling the service-role `activate_pro_subscription` RPC. Pro is a one-time
+  payment per period with manual renewal; paying again extends from the current
+  expiry. Never send `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` or the
+  service-role key to the browser.
+- Env: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`
+  and optional `RAZORPAY_WEBHOOK_SECRET`. Without Razorpay keys, upgrades show
+  a not-configured notice while the Free cap still applies (once migration
+  `0003` is applied).
+- Billing UI: landing pricing section (`src/app/page.tsx`), plan badge/usage in
+  `user-menu.tsx` and the Download menu (`document-actions.tsx`), and
+  `upgrade-dialog.tsx` for plan selection + Razorpay Checkout. `/editor?upgrade=monthly|yearly`
+  opens the upgrade dialog after sign-in. Keep prices and limits in
+  `src/lib/billing/plans.ts` so UI and server stay in sync.
+
 ## Conventions
 
 - TypeScript strict mode, `@/*` → `src/*`, double quotes, 2-space indentation,
@@ -312,3 +355,7 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
    output still render the document correctly.
 6. AI: status reports the active planner; plan generation works with no API key;
    applying a plan is a single undo step.
+7. Billing: `/api/billing/status` requires auth and reports plan/usage; with
+   migration `0003` applied a Free account can export 3 distinct designs per
+   month and re-export them; a fourth design returns `402`; Pro activation is
+   idempotent per Razorpay payment id.

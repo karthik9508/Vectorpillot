@@ -38,6 +38,22 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
 }
 
 /**
+ * Guards protected pages that also need the request-scoped Supabase client,
+ * such as the editor's billing status lookup.
+ */
+export async function requireAuthContext(
+  nextPath = "/editor",
+): Promise<AuthContext> {
+  await io();
+  const context = await getAuthContext();
+  if (!context) {
+    const next = encodeURIComponent(nextPath);
+    redirect(`/login?next=${next}`);
+  }
+  return context;
+}
+
+/**
  * Guards protected pages. Redirects unauthenticated visitors to the login page
  * and preserves where they were heading.
  */

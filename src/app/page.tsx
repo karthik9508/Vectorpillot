@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AppIcon } from "@/components/brand/app-icon";
+import { BILLING_PRICING, formatInr } from "@/lib/billing/plans";
 import {
   ArrowRight,
   Barcode,
@@ -106,6 +107,57 @@ const TOOLS = [
   { icon: Barcode, label: "Barcode" },
 ];
 
+const PRICING_TIERS = [
+  {
+    name: "Free",
+    price: formatInr(0),
+    cadence: "",
+    description: "For quick concepts and occasional exports.",
+    features: [
+      "3 distinct design exports every month",
+      "All drawing, text, QR and barcode tools",
+      "AI design agent and image tracing",
+      "SVG, PNG, PDF and .vectorpilot downloads",
+    ],
+    cta: "Start creating free",
+    href: "/login?mode=signup",
+    highlighted: false,
+    badge: null as string | null,
+  },
+  {
+    name: "Pro Monthly",
+    price: formatInr(BILLING_PRICING.monthly),
+    cadence: "/month",
+    description: "For regular design work with no export cap.",
+    features: [
+      "Unlimited design exports",
+      "Bulk-code PDF exports included",
+      "Multi-page documents and all fonts",
+      "Billed monthly · manual renewal",
+    ],
+    cta: "Get Pro monthly",
+    href: "/editor?upgrade=monthly",
+    highlighted: false,
+    badge: null as string | null,
+  },
+  {
+    name: "Pro Yearly",
+    price: formatInr(BILLING_PRICING.yearly),
+    cadence: "/year",
+    description: "The best value for studios and print workflows.",
+    features: [
+      "Unlimited design exports",
+      "Everything in Pro Monthly",
+      "Priority for a full year of designs",
+      "Billed once a year · save 37%",
+    ],
+    cta: "Get Pro yearly",
+    href: "/editor?upgrade=yearly",
+    highlighted: true,
+    badge: "Best value" as string | null,
+  },
+];
+
 export default function LandingPage() {
   return (
     <div className="min-h-dvh overflow-x-hidden bg-[#080a0e] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-zinc-200 selection:bg-[#ff6b57]/35 selection:text-white">
@@ -128,6 +180,9 @@ export default function LandingPage() {
             </a>
             <a href="#workflow" className="transition-colors hover:text-white">
               How it works
+            </a>
+            <a href="#pricing" className="transition-colors hover:text-white">
+              Pricing
             </a>
           </nav>
 
@@ -659,8 +714,97 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* Pricing */}
+      <section
+        id="pricing"
+        className="relative scroll-mt-20 border-y border-white/5 bg-white/[0.015] py-24 sm:py-28"
+      >
+        <div className="mx-auto max-w-7xl px-5 sm:px-8">
+          <div className="mx-auto max-w-2xl text-center">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#ff8f7f]">
+              Plans &amp; pricing
+            </p>
+            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.025em] text-white sm:text-4xl">
+              Start free. Go Pro when you need unlimited exports.
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-zinc-400 sm:text-base">
+              Every account can create, edit and save designs. Free includes 3
+              distinct design exports each month; Pro unlocks unlimited
+              downloads for {formatInr(BILLING_PRICING.monthly)}/month or{" "}
+              {formatInr(BILLING_PRICING.yearly)}/year.
+            </p>
+          </div>
+
+          <div className="mt-12 grid gap-4 lg:grid-cols-3">
+            {PRICING_TIERS.map((tier) => (
+              <article
+                key={tier.name}
+                className={`relative flex flex-col rounded-2xl border p-6 ${
+                  tier.highlighted
+                    ? "border-[#ff6b57]/40 bg-gradient-to-b from-[#1a1214] via-[#11141b] to-[#0e1218] shadow-2xl shadow-[#ff6b57]/10"
+                    : "border-white/8 bg-white/[0.025]"
+                }`}
+              >
+                {tier.badge && (
+                  <span className="absolute right-5 top-5 rounded-full border border-[#ff6b57]/30 bg-[#ff6b57]/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[#ff9a8c]">
+                    {tier.badge}
+                  </span>
+                )}
+                <h3 className="text-base font-medium tracking-tight text-white">
+                  {tier.name}
+                </h3>
+                <p className="mt-4 flex items-end gap-1">
+                  <span className="text-4xl font-semibold tracking-[-0.03em] text-white">
+                    {tier.price}
+                  </span>
+                  {tier.cadence && (
+                    <span className="pb-1 text-xs text-zinc-500">
+                      {tier.cadence}
+                    </span>
+                  )}
+                </p>
+                <p className="mt-2 text-sm text-zinc-400">
+                  {tier.description}
+                </p>
+
+                <ul className="mt-5 flex-1 space-y-2.5">
+                  {tier.features.map((feature) => (
+                    <li
+                      key={feature}
+                      className="flex items-start gap-2.5 text-sm text-zinc-300"
+                    >
+                      <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full bg-emerald-400/15 text-emerald-400">
+                        <Check className="size-2.5" strokeWidth={2.5} />
+                      </span>
+                      {feature}
+                    </li>
+                  ))}
+                </ul>
+
+                <Link
+                  href={tier.href}
+                  className={`mt-6 inline-flex h-10 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-all ${
+                    tier.highlighted
+                      ? "bg-gradient-to-b from-[#ff7d69] to-[#f25843] text-white shadow-lg shadow-[#ff6b57]/20 hover:brightness-105"
+                      : "border border-white/10 bg-white/[0.04] text-zinc-200 hover:border-white/20 hover:bg-white/[0.07] hover:text-white"
+                  }`}
+                >
+                  {tier.cta}
+                  <ArrowRight className="size-3.5" strokeWidth={2} />
+                </Link>
+              </article>
+            ))}
+          </div>
+
+          <p className="mt-6 text-center text-[11px] text-zinc-500">
+            Prices are in INR. Pro payments are one-time charges for the
+            selected billing period; renewal is manual.
+          </p>
+        </div>
+      </section>
+
       {/* CTA */}
-      <section className="px-5 pb-24 sm:px-8 sm:pb-28">
+      <section className="px-5 pb-24 pt-24 sm:px-8 sm:pb-28 sm:pt-28">
         <div className="relative mx-auto max-w-5xl overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#1a1214] via-[#11141b] to-[#0e1218] px-6 py-12 text-center shadow-2xl shadow-black/40 sm:px-12 sm:py-16">
           <div
             aria-hidden

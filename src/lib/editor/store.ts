@@ -88,6 +88,8 @@ export type EditorState = {
   clipboard: ShapeClipboard | null;
 
   documentId: string | null;
+  /** Stable id for an unsaved workspace, used to account distinct design exports. */
+  draftId: string;
   documentName: string;
   revision: number;
   savedRevision: number;
@@ -527,6 +529,7 @@ export const useEditorStore = create<EditorState>()((rawSet, get) => {
     future: [],
     clipboard: null,
     documentId: null,
+    draftId: newId(),
     documentName: "Untitled canvas",
     revision: 0,
     savedRevision: 0,
@@ -1220,6 +1223,7 @@ export const useEditorStore = create<EditorState>()((rawSet, get) => {
 
       set({
         documentId: document.id,
+        draftId: newId(),
         documentName: document.name,
         artboard: primary.artboard,
         groups: primary.groups,
@@ -1256,6 +1260,7 @@ export const useEditorStore = create<EditorState>()((rawSet, get) => {
 
       set({
         documentId: null,
+        draftId: newId(),
         documentName: document.name,
         artboard: primary.artboard,
         groups: primary.groups,
@@ -1278,6 +1283,7 @@ export const useEditorStore = create<EditorState>()((rawSet, get) => {
       const page = createBlankPage("Page 1", artboard);
       set({
         documentId: null,
+        draftId: newId(),
         documentName: "Untitled canvas",
         artboard: page.artboard,
         groups: page.groups,
@@ -1301,6 +1307,7 @@ export const useEditorStore = create<EditorState>()((rawSet, get) => {
     detachDocument: () =>
       set((state) => ({
         documentId: null,
+        draftId: newId(),
         revision: state.revision + 1,
         saveState: "idle",
       })),

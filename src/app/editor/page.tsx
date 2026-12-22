@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { EditorShell } from "@/components/editor/editor-shell";
-import { requireUser } from "@/lib/auth/server";
+import { requireAuthContext } from "@/lib/auth/server";
+import { getBillingStatus } from "@/lib/billing/server";
 
 export const metadata: Metadata = {
   title: "Studio — VectorPilot",
@@ -11,6 +12,7 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function EditorPage() {
-  const user = await requireUser("/editor");
-  return <EditorShell user={user} />;
+  const { user, supabase } = await requireAuthContext("/editor");
+  const billing = await getBillingStatus(supabase, user.id);
+  return <EditorShell user={user} billing={billing} />;
 }

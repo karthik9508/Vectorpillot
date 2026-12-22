@@ -48,6 +48,10 @@ import {
   type BulkDelimiter,
   type BulkItem,
 } from "@/lib/editor/bulk-codes";
+import {
+  authorizeDesignExport,
+  reportExportDenied,
+} from "@/lib/billing/actions";
 import { exportPdfPagesFile } from "@/lib/documents/export";
 import { useEditorStore } from "@/lib/editor/store";
 import type {
@@ -401,6 +405,13 @@ function DialogBody() {
 
     setBusy(true);
     try {
+      const decision = await authorizeDesignExport();
+      if (!decision.allowed) {
+        const message = reportExportDenied(decision);
+        if (message) pushToast(message, "error");
+        return;
+      }
+
       const pages = buildBulkPrintPages(
         kind,
         selectedItems,

@@ -273,6 +273,32 @@ Postgres with row-level security.
 - Signing out revokes the Supabase session and clears the auth cookies, then
   returns to the landing page
 
+### Plans & billing
+
+- Every account starts on the **Free** plan: up to **3 distinct designs per
+  calendar month** (Asia/Kolkata) can be exported as SVG, PNG, PDF,
+  `.vectorpilot` or a bulk-code PDF. Exporting the same design again in the same
+  month is free, and saving a draft transfers its counted export to the saved
+  document so it is not counted twice
+- **Pro** removes the monthly export cap. Pricing is **₹399/month** or
+  **₹2,999/year** (INR). Pro is activated through **Razorpay Orders checkout**
+  with server-side signature and order/payment verification; each payment covers
+  one billing period (manual renewal extends an active plan from its expiry)
+- The landing page includes a public pricing section (`/#pricing`). In the
+  editor, the account menu and Download menu show the current plan and monthly
+  usage; Free accounts get an upgrade dialog when the export limit is reached
+- Exports are gated by `POST /api/billing/export`, which calls the
+  `consume_design_export` SQL function so the Free limit is enforced per account
+  in Postgres. `POST /api/billing/verify` and the optional
+  `POST /api/billing/webhook` activate Pro idempotently per Razorpay payment id
+- Configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and the server-only
+  `SUPABASE_SERVICE_ROLE_KEY`, and apply
+  `supabase/migrations/0003_vectorpilot_billing.sql`. Without the migration the
+  studio warns that billing is unavailable and exports fail open; without the
+  Razorpay keys the Free cap still works and upgrades show a "payments not
+  configured" notice. `RAZORPAY_WEBHOOK_SECRET` is optional for buyers who close
+  the browser before the checkout handler runs
+
 ### Documents & files (Stage 2)
 
 - **Save** the current design to the VectorPilot API (`Ctrl/⌘ S`), with an inline
@@ -337,10 +363,12 @@ is applied, the same page list is stored inside the `artboard` JSONB as
 
 1. Create a project at [supabase.com](https://supabase.com).
 2. Apply the database migrations in `supabase/migrations/` in order
-   (`0001_vectorpilot_documents.sql`, then `0002_vectorpilot_pages.sql`): paste
-   them into the Supabase **SQL Editor** and run them, or use the Supabase CLI
-   with `supabase db push`. Multi-page saves also have a JSONB fallback, but
-   applying `0002` stores pages in the dedicated `pages` column.
+   (`0001_vectorpilot_documents.sql`, then `0002_vectorpilot_pages.sql`, then
+   `0003_vectorpilot_billing.sql`): paste them into the Supabase **SQL Editor**
+   and run them, or use the Supabase CLI with `supabase db push`. Multi-page
+   saves also have a JSONB fallback, but applying `0002` stores pages in the
+   dedicated `pages` column. `0003` adds subscriptions, design export usage,
+   payment receipts and the billing RPCs (including the Free export cap).
 3. Copy `.env.example` to `.env.local` and add the values from **Project
    Settings → API**: `NEXT_PUBLIC_SUPABASE_URL` and
    `NEXT_PUBLIC_SUPABASE_ANON_KEY` (the anon or publishable key;
@@ -413,6 +441,23 @@ results. When image generation is configured the AI dialog shows an
 `Images · <model>` pill; without an image key the image task is skipped with a
 visible plan note.
 
+To enable Pro upgrades, add your Razorpay credentials and the server-only
+Supabase service-role key to `.env.local` (or `.env` on the server):
+
+```bash
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key  # server-only, used for billing activation
+RAZORPAY_KEY_ID=rzp_test_...                     # or rzp_live_...
+RAZORPAY_KEY_SECRET=...
+# Optional webhook (Razorpay dashboard → Webhooks → payment.captured):
+RAZORPAY_WEBHOOK_SECRET=...
+```
+
+The webhook URL is `https://<your-domain>/api/billing/webhook`. Without Razorpay
+keys the studio still runs with the Free plan cap (once migration `0003` is
+applied) and the upgrade dialog explains that online payments are not configured.
+Pro upgrades are one-time payments for the chosen period (₹399/month or
+₹2,999/year); paying again while Pro is active extends the expiry date.
+
 Documents saved by earlier versions in `.data/documents.json` can be copied into
 an existing Supabase Auth account. The import script needs the server-only
 service-role key in `.env.local` (`SUPABASE_SERVICE_ROLE_KEY` — never expose it
@@ -446,6 +491,12 @@ npm run lint    # ESLint flat config
 | `DELETE` | `/api/documents/[id]` | ✅   | Delete a document                        |
 | `GET`    | `/api/ai/status`      | ✅   | Report active AI planner (local/model)   |
 | `POST`   | `/api/ai/plan`        | ✅   | Turn a prompt + document summary into an AI plan |
+| `GET`    | `/api/billing/status` | ✅   | Plan, expiry and monthly export usage    |
+| `POST`   | `/api/billing/export` | ✅   | Authorize an export and count a distinct design (Free cap) |
+| `POST`   | `/api/billing/transfer-key` | ✅ | Move draft export usage to a saved document |
+| `POST`   | `/api/billing/checkout` | ✅ | Create a Razorpay order for Pro monthly/yearly |
+| `POST`   | `/api/billing/verify` | ✅   | Verify checkout signature + payment and activate/extend Pro |
+| `POST`   | `/api/billing/webhook` | signed | Optional Razorpay `payment.captured` webhook |
 
 Request-time handlers call `connection()` so they stay request-time under Cache
 Components. Page guards use `requireUser()` and API handlers use
@@ -468,6 +519,7 @@ src/app/api/health/route.ts         Request-time health endpoint
 src/app/api/auth/                   Signup, login, logout and session routes
 src/app/api/documents/              List/save + load/delete routes (auth required)
 src/app/api/ai/                     Plan + status routes for the AI agent (auth required)
+src/app/api/billing/                Plan status, export quota, checkout, verify and webhook routes
 src/components/auth/
   auth-form.tsx                     Sign-in / create-account form
 src/components/brand/
@@ -489,6 +541,7 @@ src/components/editor/
   inspector.tsx                     Properties, pages, layers, shortcuts reference
   pages-panel.tsx                   Page thumbnails, switching and page actions
   status-bar.tsx                    Tool, cursor, page/layer count, zoom controls
+  upgrade-dialog.tsx                Free/Pro comparison, usage and Razorpay checkout
 src/lib/editor/
   types.ts                          Shape / viewport / history types
   store.ts                          Zustand store (shapes, groups, selection, history)
@@ -517,9 +570,17 @@ src/lib/ai/
 src/lib/auth/
   types.ts                          Public user type, validation + user mapping
   server.ts                         Page guards + API auth helpers
+src/lib/billing/
+  plans.ts                          Free/Pro pricing, limits, usage types and formatters
+  server.ts                         Plan status, export quota RPCs and Pro activation
+  razorpay.ts                       Server-only Razorpay Orders client + signature verification
+  actions.ts                        Client export gating + draft-key transfer
+  checkout.ts                       Lazy Razorpay Checkout browser script loader
+  store.ts                          Client plan/usage store seeded by the editor page
 src/lib/supabase/
   config.ts                         Env config + auth cookie name helper
   server.ts                         Request-scoped @supabase/ssr server client
+  admin.ts                          Server-only service-role client for billing activation
 src/lib/documents/
   model.ts                          Shared types + payload validation
   storage.ts                        Supabase Postgres storage (RLS-scoped)
@@ -537,6 +598,7 @@ src/lib/ui/
 supabase/migrations/
   0001_vectorpilot_documents.sql    documents table + RLS policies
   0002_vectorpilot_pages.sql        optional JSONB pages column for multi-page documents
+  0003_vectorpilot_billing.sql      subscriptions, design_exports, payments + quota/activation RPCs
 scripts/
   import-local-documents.mjs        Legacy .data JSON → Supabase import
 ```
@@ -659,6 +721,11 @@ scripts/
 - Accounts and sessions are provided by Supabase Auth (`@supabase/supabase-js`
   + `@supabase/ssr`). Passwords never touch VectorPilot storage; the app only
   reads the verified user and their `full_name` metadata.
+- Free/Pro billing lives in `public.subscriptions`, `public.design_exports` and
+  `public.billing_payments` (migration `0003`). RLS lets accounts read only their
+  own rows; usage is written through `security definer` RPCs, and Pro activation
+  is restricted to the server-only service-role key so browser code can never
+  grant itself a plan. Monthly quota periods use the Asia/Kolkata calendar.
 - Documents are stored in the Supabase Postgres `public.documents` table with
   JSONB columns for artboard/groups/shapes and row-level security policies
   keyed on `owner_id = auth.uid()`. The API uses the signed-in user's Supabase

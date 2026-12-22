@@ -12,8 +12,10 @@ import {
   Image as ImageIcon,
   Loader2,
   Save,
+  Sparkles,
   Upload,
 } from "lucide-react";
+import { useBillingStore } from "@/lib/billing/store";
 import {
   createNewDocument,
   downloadDesign,
@@ -67,6 +69,8 @@ export function DocumentActions() {
     state.pages.some((page) => page.shapes.length > 0),
   );
   const openDocuments = useUiStore((state) => state.openDocuments);
+  const openUpgrade = useUiStore((state) => state.openUpgrade);
+  const billing = useBillingStore((state) => state.status);
 
   const [exportOpen, setExportOpen] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -252,6 +256,54 @@ export function DocumentActions() {
                 </button>
               );
             })}
+
+            {billing && (
+              <div className="mt-1 border-t border-white/5 px-3 pb-1 pt-2.5">
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="inline-flex items-center gap-1 font-medium text-zinc-300">
+                    {billing.plan === "pro" ? (
+                      <>
+                        <Sparkles
+                          className="size-3 text-[#ff9a8c]"
+                          strokeWidth={1.75}
+                        />
+                        Pro plan
+                      </>
+                    ) : (
+                      "Free plan"
+                    )}
+                  </span>
+                  {billing.plan === "pro" ? (
+                    <span className="text-zinc-500">Unlimited exports</span>
+                  ) : (
+                    <span className="tabular-nums text-zinc-500">
+                      {billing.usage.remaining ?? 0} of{" "}
+                      {billing.usage.limit ?? 3} left
+                    </span>
+                  )}
+                </div>
+                {billing.plan === "free" && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setExportOpen(false);
+                      openUpgrade("plans");
+                    }}
+                    className="mt-2 inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-lg border border-[#ff6b57]/25 bg-[#ff6b57]/10 text-[10px] font-semibold text-[#ff9a8c] transition-colors hover:border-[#ff6b57]/40 hover:bg-[#ff6b57]/15 hover:text-white"
+                  >
+                    <Sparkles className="size-3" strokeWidth={1.75} />
+                    Upgrade to Pro
+                  </button>
+                )}
+                {billing.plan === "free" && (
+                  <p className="mt-1.5 text-[9px] leading-relaxed text-zinc-500">
+                    Distinct designs exported this month. Re-downloading a
+                    counted design is free.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
