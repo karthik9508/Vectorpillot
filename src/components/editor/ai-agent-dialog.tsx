@@ -53,6 +53,8 @@ const EXAMPLE_CHIPS = [
   "Add a red rectangle 320x180 at 100, 120, then duplicate it to the right with a 40px gap",
   "Center the title on the page and bring the card to the front",
   "Align the selected layers to the top and make them blue",
+  "Add a 6-point star 180x180 in gold and a hexagon 220x220 with a navy outline",
+  "Trace the selected image with 6 colors and high detail",
 ];
 
 function readHistory(): string[] {
@@ -87,6 +89,12 @@ function actionLabel(type: ReturnType<typeof actionKind>): string {
       return "Ellipse";
     case "create-line":
       return "Line";
+    case "create-polygon":
+      return "Polygon";
+    case "create-star":
+      return "Star";
+    case "create-path":
+      return "Path";
     case "create-text":
       return "Text";
     case "create-qr":
@@ -95,6 +103,10 @@ function actionLabel(type: ReturnType<typeof actionKind>): string {
       return "Barcode";
     case "create-image":
       return "Image";
+    case "create-bulk-codes":
+      return "Bulk codes";
+    case "trace-image":
+      return "Trace";
     case "update-target":
       return "Edit";
     case "delete-target":
@@ -123,8 +135,21 @@ function actionLabel(type: ReturnType<typeof actionKind>): string {
     case "duplicate-page":
     case "delete-page":
     case "rename-page":
+    case "move-page":
     case "select-page":
       return "Pages";
+    case "viewport":
+    case "pan-viewport":
+      return "Viewport";
+    case "select-all":
+    case "deselect":
+      return "Selection";
+    case "copy-selection":
+    case "cut-selection":
+    case "paste-clipboard":
+      return "Clipboard";
+    case "set-preferences":
+      return "Workspace";
   }
 }
 
@@ -267,11 +292,13 @@ function DialogBody() {
     writeHistory(next);
   };
 
-  const applyPlanTasks = (target: AgentPlan): AgentApplyOutcome | null => {
+  const applyPlanTasks = async (
+    target: AgentPlan,
+  ): Promise<AgentApplyOutcome | null> => {
     if (target.tasks.length === 0) return null;
     const before = useEditorStore.getState();
     const pastBefore = before.past;
-    const result = applyAgentPlan(target);
+    const result = await applyAgentPlan(target);
     const after = useEditorStore.getState();
     // Remember whether the plan created its own undo checkpoint so task edits
     // can revert it safely, but only while it is still the latest change.
@@ -414,7 +441,8 @@ function DialogBody() {
       if (data.plan.tasks.length === 0) {
         pushToast("No matching design tasks found", "info");
       } else if (shouldAutoApply) {
-        const result = applyPlanTasks(data.plan);
+        const result = await applyPlanTasks(data.plan);
+        if (requestId !== requestIdRef.current) return;
         if (result && result.applied > 0 && result.failed === 0) close();
       }
     } catch {
@@ -437,7 +465,8 @@ function DialogBody() {
       );
       rememberPrompt(value);
       if (shouldAutoApply && fallbackPlan.tasks.length > 0) {
-        const result = applyPlanTasks(fallbackPlan);
+        const result = await applyPlanTasks(fallbackPlan);
+        if (requestId !== requestIdRef.current) return;
         if (result && result.applied > 0 && result.failed === 0) close();
       }
     } finally {
@@ -445,10 +474,15 @@ function DialogBody() {
     }
   };
 
-  const applyPlan = () => {
+  const applyPlan = async () => {
     if (!plan || plan.tasks.length === 0 || loading || outcome) return;
-    const result = applyPlanTasks(plan);
-    if (result && result.applied > 0 && result.failed === 0) close();
+    setLoading(true);
+    try {
+      const result = await applyPlanTasks(plan);
+      if (result && result.applied > 0 && result.failed === 0) close();
+    } finally {
+      setLoading(false);
+    }
   };
 
   const applyExample = (example: string) => {
@@ -895,16 +929,22 @@ function DialogBody() {
               </button>
               <button
                 type="button"
-                onClick={applyPlan}
+                onClick={() => void applyPlan()}
                 disabled={!plan || plan.tasks.length === 0 || loading || Boolean(outcome)}
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#ff6b57] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#ff7d6b] disabled:pointer-events-none disabled:opacity-40"
               >
-                <Play className="size-3.5" strokeWidth={2} />
+                {loading ? (
+                  <Loader2 className="size-3.5 animate-spin" strokeWidth={2} />
+                ) : (
+                  <Play className="size-3.5" strokeWidth={2} />
+                )}
                 {outcome
                   ? outcome.applied > 0
                     ? "Applied"
                     : "Nothing applied"
-                  : "Apply plan"}
+                  : loading
+                    ? "Applying…"
+                    : "Apply plan"}
               </button>
             </div>
           </div>

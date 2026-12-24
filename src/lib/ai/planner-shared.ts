@@ -253,9 +253,9 @@ export function fitFontSize(
 /** Splits a prompt into commands at newlines, semicolons and command "and"s. */
 export function splitClauses(prompt: string): string[] {
   const commandVerb =
-    "(?:then\\s+)?(?:add|create|draw|insert|place|put|make|turn|set|change|move|shift|nudge|resize|scale|duplicate|copy|clone|replicate|delete|remove|clear|erase|align|center|centre|distribute|space|group|ungroup|select|pick|rename|retitle|name|bring|send|hide|show|fill|round|update|edit|write)";
+    "(?:then\\s+)?(?:add|create|draw|insert|place|put|make|turn|set|change|move|shift|nudge|resize|scale|duplicate|copy|clone|replicate|delete|remove|clear|erase|align|center|centre|distribute|space|group|ungroup|select|pick|rename|retitle|name|bring|send|hide|show|fill|round|update|edit|write|zoom|pan|fit|trace|vectori[sz]e|cut|paste|deselect|unselect|switch|jump|go)";
   const nounPhrase =
-    "(?:a|an|\\d+|some)\\s+(?:[a-z-]+\\s+){0,2}(?:qr(?:\\s*code)?|barcode|rectangle|square|circle|ellipse|line|text|title|label)\\b";
+    "(?:a|an|\\d+|some)\\s+(?:[a-z0-9-]+\\s+){0,2}(?:qr(?:\\s*code)?|barcode|rectangle|square|circle|ellipse|line|text|title|label|stars?|polygons?|hexagons?|pentagons?|octagons?|triangles?|paths?|images?)\\b";
   const pattern = new RegExp(
     `(?:\\r?\\n|;|,\\s*|\\s+then\\s+|\\s+and\\s+)(?=${commandVerb}\\b|${nounPhrase})`,
     "i",

@@ -11,10 +11,12 @@ import { PAGE_PRESETS } from "@/lib/editor/page-presets";
 import { TEXT_FONT_OPTIONS } from "@/lib/editor/text";
 import type {
   BarcodeFormat,
+  PathNode,
   QrErrorCorrection,
   QrModuleShape,
   ShapeType,
   TextAlign,
+  TextMode,
 } from "@/lib/editor/types";
 import { extractBackgroundColor, listColors, splitClauses } from "./planner-shared";
 import {
@@ -125,6 +127,9 @@ function pendingLastSize(state: PlanState): { width: number; height: number } | 
         return { width: action.width ?? 280, height: action.height ?? 112 };
       case "create-image":
         return { width: action.width ?? 640, height: action.height ?? 480 };
+      case "create-polygon":
+      case "create-star":
+        return { width: action.width ?? 200, height: action.height ?? 200 };
       case "create-line":
         return {
           width: Math.abs((action.x2 ?? 360) - (action.x1 ?? 0)),
@@ -255,6 +260,23 @@ function parseTarget(
 
   if (/\b(?:all|every|everything)\s+(?:the\s+)?(?:layers?|shapes?|items?|objects?|elements?)\b/i.test(text) || /\beverything\b/i.test(text)) {
     return { target: { kind: "all" }, explicit: true };
+  }
+
+  if (/\b(?:stars?|polygons?|triangles?|hexagons?|pentagons?|octagons?|diamonds?)\b/i.test(text)) {
+    const geometric = state.context.shapes.filter(
+      (shape) =>
+        shape.type === "path" &&
+        /(?:star|polygon)/i.test(shape.name),
+    );
+    if (geometric.length === 1) {
+      return { target: { kind: "name", value: geometric[0].name }, explicit: true };
+    }
+    if (geometric.length > 1) {
+      return {
+        target: { kind: "names", values: geometric.map((shape) => shape.name) },
+        explicit: true,
+      };
+    }
   }
 
   if (/\b(?:all|every)\s+/i.test(text) || /\b(?:qr|barcode|text|rectangle|ellipse|circle|line|path|image)s?\b/i.test(text)) {
@@ -496,6 +518,298 @@ function defaultModuleShape(clause: string): QrModuleShape | undefined {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Extra tool parsing helpers                                                  */
+/* -------------------------------------------------------------------------- */
+
+const POLYGON_NOUNS: { pattern: RegExp; sides: number }[] = [
+  { pattern: /\btriangles?\b/i, sides: 3 },
+  { pattern: /\b(?:diamonds?|rhombus(?:es)?)\b/i, sides: 4 },
+  { pattern: /\bpentagons?\b/i, sides: 5 },
+  { pattern: /\bhexagons?\b/i, sides: 6 },
+  { pattern: /\b(?:heptagons?|septagons?)\b/i, sides: 7 },
+  { pattern: /\boctagons?\b/i, sides: 8 },
+  { pattern: /\bnonagons?\b/i, sides: 9 },
+  { pattern: /\bdecagons?\b/i, sides: 10 },
+];
+
+const NUMBER_WORDS: Record<string, number> = {
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+};
+
+function parsePolygonSides(clause: string): number {
+  for (const item of POLYGON_NOUNS) {
+    if (item.pattern.test(clause)) return item.sides;
+  }
+  const numeric =
+    /\b(\d{1,2})[\s-]*(?:sides?|sided|gon)\b/i.exec(clause) ??
+    /\b(?:polygon|shape)\s+(?:with\s+)?(\d{1,2})\s+sides?\b/i.exec(clause);
+  if (numeric) {
+    const sides = Number(numeric[1]);
+    if (Number.isFinite(sides)) {
+      return Math.min(24, Math.max(3, Math.round(sides)));
+    }
+  }
+  return 6;
+}
+
+function parseStarPoints(clause: string): number {
+  const numeric =
+    /\b(\d{1,2})[\s-]*(?:point(?:ed)?|points?|tips?|arms?)\b/i.exec(clause) ??
+    /\bstar\s+(?:with\s+)?(\d{1,2})\s*(?:points?|tips?|arms?)\b/i.exec(clause);
+  if (numeric) {
+    const points = Number(numeric[1]);
+    if (Number.isFinite(points)) {
+      return Math.min(24, Math.max(3, Math.round(points)));
+    }
+  }
+  const word =
+    /\b(three|four|five|six|seven|eight|nine|ten|eleven|twelve)[\s-]*(?:point(?:ed)?|points?|tips?|arms?)\b/i.exec(
+      clause,
+    );
+  if (word) {
+    const points = NUMBER_WORDS[word[1].toLowerCase()];
+    if (points) return points;
+  }
+  return 5;
+}
+
+function parseStrokeWidthHint(clause: string): number | undefined {
+  const match =
+    /\b(?:stroke(?:\s*width)?|outline(?:\s*width)?|border\s*width)\s*(?:of|to|=)?\s*(\d{1,4})\s*(?:px|pixels?)?\b/i.exec(
+      clause,
+    );
+  if (!match) return undefined;
+  const value = Number(match[1]);
+  if (!Number.isFinite(value)) return undefined;
+  return Math.min(1000, Math.max(0, value));
+}
+
+function parseFillStrokeColors(clause: string): {
+  fill?: string;
+  stroke?: string;
+} {
+  const styleClause = stripColorNoise(clause);
+  const color = parseColorFromText(clause);
+  const hasStrokeKeyword = /\b(?:stroke|outline|border)\b/i.test(styleClause);
+  const hasFillKeyword = /\bfill\b/i.test(styleClause);
+  const stroke =
+    (hasStrokeKeyword
+      ? colorNearKeyword(styleClause, /\b(?:stroke|outline|border)\b/i)
+      : null)?.color ??
+    (hasStrokeKeyword && color && !hasFillKeyword ? color.color : undefined);
+  const fill =
+    (hasFillKeyword ? colorNearKeyword(styleClause, /\bfill\b/i) : null)?.color ??
+    (color && color.color !== stroke ? color.color : undefined);
+  return { fill, stroke };
+}
+
+function detectTextModeHint(clause: string): TextMode | undefined {
+  const hint = stripColorNoise(clause);
+  if (
+    /\b(?:artistic(?:\s+(?:text|type))?|single[\s-]?line(?:\s+text)?|no[\s-]?wrap|unwrapped|auto[\s-]?width|hug(?:ging)?\s+(?:the\s+)?(?:text|glyphs?))\b/i.test(
+      hint,
+    )
+  ) {
+    return "artistic";
+  }
+  if (
+    /\b(?:paragraph(?:\s+(?:text|mode|box|frame))?|wrapped\s+text|text\s+box|fixed[\s-]?width\s+text)\b/i.test(
+      hint,
+    )
+  ) {
+    return "paragraph";
+  }
+  return undefined;
+}
+
+function parsePathNodesFromClause(clause: string): PathNode[] {
+  const source =
+    /\b(?:through|passing\s+through|points?|nodes?|vertices|coords?|coordinates?|from)\b\s*:?\s*(.+)$/i.exec(
+      clause,
+    )?.[1];
+  if (!source) return [];
+  const nodes: PathNode[] = [];
+  const pattern = /(-?\d+(?:\.\d+)?)\s*(?:,\s*|\s+)(-?\d+(?:\.\d+)?)/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(source)) !== null && nodes.length < 120) {
+    const x = Number(match[1]);
+    const y = Number(match[2]);
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      nodes.push({ x, y });
+    }
+  }
+  return nodes;
+}
+
+function parseGeometricCount(
+  clause: string,
+  kind: "star" | "polygon",
+): number {
+  const nouns =
+    kind === "star"
+      ? "(?:stars?)"
+      : "(?:polygons?|triangles?|hexagons?|pentagons?|octagons?|diamonds?)";
+  const match = new RegExp(
+    `\\b(\\d{1,2})\\s+(?:[a-z0-9-]+\\s+){0,2}${nouns}\\b`,
+    "i",
+  ).exec(clause);
+  if (!match) return 1;
+  if (/^\d+\s*[- ]?\s*(?:point(?:ed)?|sides?|sided)\b/i.test(match[0])) return 1;
+  const value = Number(match[1]);
+  return Number.isFinite(value) ? Math.min(8, Math.max(1, value)) : 1;
+}
+
+function handleGeometricCreate(
+  clause: string,
+  state: PlanState,
+  kind: "star" | "polygon",
+): boolean {
+  const { context } = state;
+  const artboard = context.artboard;
+  const offset = (state.createdCount % 6) * 24;
+  const position = parsePosition(clause);
+  const dims = parseDimensions(clause);
+  const styleClause = stripColorNoise(clause);
+  const widthAttr =
+    /\bwidth\s*(?:of|to|=)?\s*(\d{2,5})\b/i.exec(styleClause)?.[1] ??
+    /\b(\d{2,5})\s*px\s*(?:wide|width)\b/i.exec(styleClause)?.[1];
+  const heightAttr =
+    /\bheight\s*(?:of|to|=)?\s*(\d{2,5})\b/i.exec(styleClause)?.[1] ??
+    /\b(\d{2,5})\s*px\s*(?:tall|high|height)\b/i.exec(styleClause)?.[1];
+  const sizeMatch =
+    /\b(?:size|diameter)\s*(?:of|to|=)?\s*(\d{2,5})\b/i.exec(styleClause)?.[1] ??
+    new RegExp(
+      `\\b(\\d{2,5})\\s*(?:px|pixels?)\\s+(?:${
+        kind === "star"
+          ? "stars?"
+          : "polygons?|triangles?|hexagons?|pentagons?|octagons?|diamonds?"
+      })\\b`,
+      "i",
+    ).exec(styleClause)?.[1];
+  const single = sizeMatch ? Number(sizeMatch) : undefined;
+  const rawWidth =
+    dims?.width ?? (widthAttr ? Number(widthAttr) : single) ?? 200;
+  const rawHeight =
+    dims?.height ??
+    (heightAttr ? Number(heightAttr) : single) ??
+    (rawWidth > 0 ? rawWidth : 200);
+  const width = Math.min(
+    100_000,
+    Math.max(1, Number.isFinite(rawWidth) ? rawWidth : 200),
+  );
+  const height = Math.min(
+    100_000,
+    Math.max(1, Number.isFinite(rawHeight) ? rawHeight : width),
+  );
+  const placed = position ?? placementFromWords(clause, width, height, context);
+  const baseX = placed?.x ?? (artboard.width - width) / 2 + offset;
+  const baseY = placed?.y ?? (artboard.height - height) / 2 + offset;
+  const { fill, stroke } = parseFillStrokeColors(clause);
+  const strokeWidth = parseStrokeWidthHint(clause);
+  const opacity = parseOpacity(clause);
+  const sides = parsePolygonSides(styleClause);
+  const points = parseStarPoints(styleClause);
+  const innerMatch =
+    /\binner\s*(?:radius\s*)?(?:ratio)?\s*(?:of|=|to)?\s*(0?\.\d+)/i.exec(
+      styleClause,
+    );
+  let innerRatio: number | undefined;
+  if (innerMatch) {
+    const value = Number(innerMatch[1]);
+    if (Number.isFinite(value)) {
+      innerRatio = Math.min(0.9, Math.max(0.1, value));
+    }
+  }
+  const count = parseGeometricCount(styleClause, kind);
+  for (let index = 0; index < count; index += 1) {
+    const x = round(baseX + index * (width + 24));
+    const y = round(baseY);
+    if (kind === "star") {
+      addCreated(
+        state,
+        count > 1 ? "Add stars" : "Add star",
+        `${points}-point star · ${round(width)} × ${round(height)}`,
+        {
+          type: "create-star",
+          x,
+          y,
+          width: round(width),
+          height: round(height),
+          points,
+          ...(innerRatio !== undefined ? { innerRatio } : {}),
+          ...(fill ? { fill } : {}),
+          ...(stroke ? { stroke } : {}),
+          ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+          ...(opacity !== undefined ? { opacity } : {}),
+        },
+      );
+    } else {
+      addCreated(
+        state,
+        count > 1 ? "Add polygons" : "Add polygon",
+        `${sides} sides · ${round(width)} × ${round(height)}`,
+        {
+          type: "create-polygon",
+          x,
+          y,
+          width: round(width),
+          height: round(height),
+          sides,
+          ...(fill ? { fill } : {}),
+          ...(stroke ? { stroke } : {}),
+          ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+          ...(opacity !== undefined ? { opacity } : {}),
+        },
+      );
+    }
+  }
+  return true;
+}
+
+function handleCustomPathCreate(clause: string, state: PlanState): boolean {
+  const nodes = parsePathNodesFromClause(clause);
+  if (nodes.length < 2) {
+    state.notes.push(
+      "Describe at least two path nodes, for example “Draw a path through 100,100 220,60 320,180”.",
+    );
+    return true;
+  }
+  const hint = stripColorNoise(clause);
+  const { fill, stroke } = parseFillStrokeColors(clause);
+  const strokeWidth = parseStrokeWidthHint(clause);
+  const opacity = parseOpacity(clause);
+  const closed = /\bclosed\b/i.test(hint)
+    ? true
+    : /\bopen(?:ed)?\b/i.test(hint)
+      ? false
+      : undefined;
+  addCreated(
+    state,
+    "Add path",
+    `${nodes.length} nodes${closed ? " · closed" : ""}`,
+    {
+      type: "create-path",
+      nodes: nodes.map((node) => ({ x: round(node.x), y: round(node.y) })),
+      ...(closed !== undefined ? { closed } : {}),
+      ...(fill ? { fill } : {}),
+      ...(stroke ? { stroke } : {}),
+      ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+      ...(opacity !== undefined ? { opacity } : {}),
+    },
+  );
+  return true;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Create action parsing                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -674,19 +988,29 @@ function handleCreateClause(
   clause: string,
   state: PlanState,
 ): boolean {
-  const type = findTypeInClause(clause);
-  if (!type) return false;
-
   const blockedCreateStyle =
     /\b(?:add|apply|set)\s+(?:a\s+)?(?:fill|color|colour|stroke|opacity|border|corner|radius)\b/i.test(
       clause,
     );
+  const hint = stripColorNoise(clause);
+  const type = findTypeInClause(clause);
   const createIntent =
     /\b(?:add|create|draw|insert|place|put)\b/i.test(clause) ||
     (type === "image" &&
       /\b(?:generate|render|design|make|build)\b/i.test(clause)) ||
     /\b(?:make|build)\s+(?:me\s+)?(?:a|an|\d+|some)\b/i.test(clause);
   if (!createIntent || blockedCreateStyle) return false;
+
+  const wantsStar = /\bstars?\b/i.test(hint);
+  const wantsPolygon =
+    !wantsStar &&
+    (/\bpolygons?\b/i.test(hint) ||
+      POLYGON_NOUNS.some((item) => item.pattern.test(hint)));
+  if (wantsStar) return handleGeometricCreate(clause, state, "star");
+  if (wantsPolygon) return handleGeometricCreate(clause, state, "polygon");
+
+  if (!type) return false;
+  if (type === "path") return handleCustomPathCreate(clause, state);
 
   const { context } = state;
   const artboard = context.artboard;
@@ -734,6 +1058,7 @@ function handleCreateClause(
     const fill = color?.color ?? DEFAULT_TEXT_FILL;
     const opacity = parseOpacity(clause);
     const alignedCenter = /\b(?:center|centre)(?:ed)?\b/i.test(clause);
+    const textMode = detectTextModeHint(clause);
 
     for (let index = 0; index < count; index += 1) {
       addCreated(state, "Add text layer", `“${content.slice(0, 60)}”`, {
@@ -742,6 +1067,7 @@ function handleCreateClause(
         x: round(baseX + index * 24),
         y: round(baseY + index * (fontSize * 1.25 + 24)),
         width,
+        ...(textMode ? { mode: textMode } : {}),
         fontSize,
         fontFamily: family,
         fontWeight,
@@ -882,8 +1208,6 @@ function handleCreateClause(
     return true;
   }
 
-  if (type === "path") return false;
-
   // Rectangle / ellipse
   const widthAttr =
     /\bwidth\s*(?:of|to|=)?\s*(\d{2,5})\b/i.exec(clause)?.[1] ??
@@ -946,6 +1270,681 @@ function handleCreateClause(
     }
   }
   return true;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Bulk codes, tracing, viewport, clipboard & workspace tools                  */
+/* -------------------------------------------------------------------------- */
+
+function buildBulkCodesPlan(
+  prompt: string,
+  context: AgentContext,
+): AgentPlan | null {
+  const intent =
+    /\b(?:bulk|variable[\s-]?data|batch|csv|tsv|spreadsheet|for\s+each\s+(?:row|line|entry|record|item)|each\s+(?:row|line|entry|record)\s+(?:of|in|on)|one\s+per\s+(?:row|line|entry|record)|every\s+(?:row|line|entry|record))\b/i.test(
+      prompt,
+    );
+  if (!intent) return null;
+  if (
+    /\b(?:posters?|flyers?|leaflets?|invitations?|greeting\s+cards?|holiday\s+cards?|birthday\s+cards?|thank\s+you\s+cards?|business\s+cards?|visiting\s+cards?|banners?|stor(?:y|ies)|social\s+posts?|instagram\s+posts?)\b/i.test(
+      prompt,
+    )
+  ) {
+    return null;
+  }
+  const hasQr = /\bqr(?:\s*codes?)?s?\b|\bqrcodes?\b/i.test(prompt);
+  const hasBarcode = /\bbarcodes?\b/i.test(prompt);
+  const bulkCodesIntent = /\bbulk[\s-]+(?:qr\s+)?codes?\b/i.test(prompt);
+  if (!hasQr && !hasBarcode && !bulkCodesIntent) return null;
+  const kind: "qr" | "barcode" = hasBarcode && !hasQr ? "barcode" : "qr";
+
+  const working = prompt;
+  let template: string | undefined;
+  let templateSpan: { start: number; end: number } | null = null;
+  const templateMatch =
+    /\b(?:template|pattern)\s*(?:of|to|is|=|:)?\s*(?:"([^"\n]+)"|“([^”\n]+)”|'([^'\n]+)'|(\{\{[\s\S]*?\}\}))/i.exec(
+      working,
+    ) ??
+    /(?:"([^"\n]+)"|“([^”\n]+)”)\s+(?:as\s+(?:the\s+|a\s+)?template)\b/i.exec(
+      working,
+    );
+  if (templateMatch) {
+    template =
+      templateMatch[1] ??
+      templateMatch[2] ??
+      templateMatch[3] ??
+      templateMatch[4];
+    templateSpan = {
+      start: templateMatch.index,
+      end: templateMatch.index + templateMatch[0].length,
+    };
+  }
+  if (!template) {
+    const columnMatch =
+      /\b(?:use\s+|using\s+)?(?:the\s+)?(first|1st|second|2nd|third|3rd|fourth|4th|last)\s+column\b/i.exec(
+        prompt,
+      );
+    if (columnMatch) {
+      const word = columnMatch[1].toLowerCase();
+      const index = word.startsWith("1")
+        ? 1
+        : word.startsWith("2")
+          ? 2
+          : word.startsWith("3")
+            ? 3
+            : word.startsWith("4")
+              ? 4
+              : undefined;
+      if (index) template = `{{${index}}}`;
+    }
+  }
+
+  let data = "";
+  const fenced = /```(?:csv|tsv)?\s*\n?([\s\S]*?)```/i.exec(prompt);
+  if (fenced) {
+    data = fenced[1];
+  } else {
+    const candidates: { value: string; start: number; end: number }[] = [];
+    const quotedPattern = /"([\s\S]*?)"|“([\s\S]*?)”/g;
+    let match: RegExpExecArray | null;
+    while ((match = quotedPattern.exec(prompt)) !== null) {
+      const value = match[1] ?? match[2] ?? "";
+      const start = match.index;
+      const end = start + match[0].length;
+      if (templateSpan && start < templateSpan.end && end > templateSpan.start) {
+        continue;
+      }
+      candidates.push({ value, start, end });
+    }
+    const dataCandidate = candidates
+      .filter((item) => /[\n\r\t,;]/.test(item.value))
+      .sort((a, b) => b.value.length - a.value.length)[0];
+    if (dataCandidate) {
+      data = dataCandidate.value;
+    } else {
+      const labelled =
+        /\b(?:csv|tsv|data|rows?|separated|delimited|entries|records|values)\s*(?:data)?\s*[:\-]\s*([\s\S]+)$/i.exec(
+          prompt,
+        ) ?? /(?:^|\s)(?:rows?|data)\s*[:=]\s*([\s\S]+)$/i.exec(prompt);
+      if (labelled) {
+        data = labelled[1];
+      } else {
+        const newline = prompt.indexOf("\n");
+        if (newline >= 0) {
+          const rest = prompt.slice(newline + 1).trim();
+          if (rest && /[\n\r\t,;]/.test(rest)) data = rest;
+        }
+      }
+      if (!data) {
+        const colon = [...prompt.matchAll(/:\s*([\s\S]+)$/g)].map((item) => item[1]);
+        const candidate = colon.find((value) => /[\n\r\t;]/.test(value));
+        if (candidate) data = candidate;
+      }
+    }
+  }
+  data = data.replace(/^\uFEFF/, "").trim();
+  if (!data) {
+    return {
+      summary: "No matching design tasks found.",
+      tasks: [],
+      notes: [
+        "Paste the CSV or TSV rows (one row per code) after the instruction, for example: Add bulk QR codes from this CSV: \"Name,URL\\nA,https://a.example\".",
+      ],
+      source: "local",
+    };
+  }
+
+  const styleClause = stripColorNoise(
+    templateSpan
+      ? `${prompt.slice(0, templateSpan.start)} ${prompt.slice(templateSpan.end)}`
+      : prompt,
+  );
+  let delimiter: "," | "\t" | ";" | undefined;
+  if (/\btsv\b|\btab[\s-]?separated\b/i.test(prompt)) delimiter = "\t";
+  else if (/\bsemicolon[\s-]?separated\b|\bsemi[\s-]?colon\b/i.test(prompt)) {
+    delimiter = ";";
+  }
+  let hasHeader: boolean | undefined;
+  if (
+    /\b(?:no\s+header|without\s+(?:a\s+)?header|headerless|first\s+row\s+is\s+data)\b/i.test(
+      prompt,
+    )
+  ) {
+    hasHeader = false;
+  } else if (
+    /\b(?:with\s+(?:a\s+)?header|has\s+(?:a\s+)?header|header\s+row|first\s+row\s+is\s+(?:a\s+)?header|skip\s+(?:the\s+)?first\s+row|using\s+(?:the\s+)?header)\b/i.test(
+      prompt,
+    )
+  ) {
+    hasHeader = true;
+  }
+
+  const dims = parseDimensions(styleClause);
+  const widthAttr =
+    /\bwidth\s*(?:of|to|=)?\s*(\d{2,4})\b/i.exec(styleClause)?.[1] ??
+    styleClause.match(/\b(\d{2,4})\s*px\s*(?:wide|width)\b/i)?.[1];
+  const heightAttr =
+    /\bheight\s*(?:of|to|=)?\s*(\d{2,4})\b/i.exec(styleClause)?.[1] ??
+    styleClause.match(/\b(\d{2,4})\s*px\s*(?:tall|high)\b/i)?.[1];
+  const minWidth = kind === "qr" ? 64 : 80;
+  const minHeight = kind === "qr" ? 64 : 48;
+  const defaultWidth = kind === "qr" ? 184 : 280;
+  const defaultHeight = kind === "qr" ? 184 : 112;
+  const width = Math.min(
+    4000,
+    Math.max(
+      minWidth,
+      Number(
+        dims?.width ??
+          widthAttr ??
+          (/\bsize\s*(?:of|to|=)?\s*(\d{2,4})\b/i.exec(styleClause)?.[1] ??
+            defaultWidth),
+      ),
+    ),
+  );
+  const height = Math.min(
+    4000,
+    Math.max(
+      minHeight,
+      Number(
+        dims?.height ??
+          heightAttr ??
+          (/\bsize\s*(?:of|to|=)?\s*(\d{2,4})\b/i.exec(styleClause)?.[1] ??
+            defaultHeight),
+      ),
+    ),
+  );
+  const marginRaw = /\bmargin\s*(?:of|to|=)?\s*(\d{1,4})\b/i.exec(styleClause)?.[1];
+  const margin = marginRaw !== undefined ? Math.min(1000, Math.max(0, Number(marginRaw))) : 32;
+  const gapXMatch =
+    /\b(?:gap\s*x|horizontal\s+gap|column\s+gap)\s*(?:of|=)?\s*(\d{1,4})\b/i.exec(
+      styleClause,
+    )?.[1];
+  const gapYMatch =
+    /\b(?:gap\s*y|vertical\s+gap|row\s+gap)\s*(?:of|=)?\s*(\d{1,4})\b/i.exec(
+      styleClause,
+    )?.[1];
+  const genericGap =
+    /\b(?:gap|spacing)\s*(?:of|=)?\s*(\d{1,4})\b/i.exec(styleClause)?.[1];
+  const gapX = Math.min(
+    1000,
+    Math.max(0, Number(gapXMatch ?? genericGap ?? 16)),
+  );
+  const gapY = Math.min(
+    1000,
+    Math.max(0, Number(gapYMatch ?? genericGap ?? 16)),
+  );
+  const columnsMatch =
+    /\b(?:columns?|cols?)\s*(?:of|to|=|:)?\s*(\d{1,2})\b/i.exec(styleClause)?.[1] ??
+    /\b(\d{1,2})\s*(?:columns?|cols?)\b/i.exec(styleClause)?.[1];
+  const rowsMatch =
+    /\b(?:rows?)\s*(?:of|to|=|:)?\s*(\d{1,2})\b/i.exec(styleClause)?.[1] ??
+    /\b(\d{1,2})\s*rows?\b/i.exec(styleClause)?.[1];
+  let columns: number | undefined;
+  let rows: number | undefined;
+  let autoGrid: boolean | undefined;
+  if (columnsMatch || rowsMatch) {
+    autoGrid = false;
+    const fitColumns = Math.max(
+      1,
+      Math.floor(
+        (Math.max(1, context.artboard.width - margin * 2) + gapX) / (width + gapX),
+      ),
+    );
+    const fitRows = Math.max(
+      1,
+      Math.floor(
+        (Math.max(1, context.artboard.height - margin * 2) + gapY) /
+          (height + gapY),
+      ),
+    );
+    columns = Math.min(
+      50,
+      Math.max(1, columnsMatch ? Number(columnsMatch) : fitColumns),
+    );
+    rows = Math.min(
+      50,
+      Math.max(1, rowsMatch ? Number(rowsMatch) : fitRows),
+    );
+  }
+  const pageMatch = /\b(?:on\s+)?page\s*(\d{1,3})\b/i.exec(styleClause)?.[1];
+  let page: number | undefined;
+  if (pageMatch) {
+    const value = Number(pageMatch);
+    if (Number.isFinite(value) && value >= 1 && value <= 100) {
+      page = Math.round(value);
+    }
+  }
+  const color = parseColorFromText(styleClause);
+  const background = extractBackgroundColor(styleClause)?.color;
+  const fill =
+    (colorNearKeyword(styleClause, /\b(?:fill|foreground|color|colour)\b/i)
+      ?.color ?? (color && color.color !== background ? color.color : undefined));
+  const quietMatch = /\bquiet(?:\s+zone)?\s*(?:to|of|=)?\s*(\d{1,2})\b/i.exec(
+    styleClause,
+  );
+  const format = kind === "barcode" ? detectBarcodeFormat(styleClause) : null;
+  const hideText =
+    /\b(?:hide|without|no)\s+(?:readable\s+)?(?:text|caption)\b|\btext\s*(?:off|hidden)\b/i.test(
+      styleClause,
+    );
+  const fontSizeMatch =
+    /\b(?:font\s*size|caption\s*size|text\s*size)\s*(?:of|to|=)?\s*(\d{1,2})\b/i.exec(
+      styleClause,
+    );
+  const errorMatch =
+    /\berror\s*correction(?:\s+level)?\s*(?:to|of|is|=)?\s*([lmqh])\b/i.exec(
+      styleClause,
+    ) ?? /\blevel\s+([lmqh])\b/i.exec(styleClause);
+  const moduleShape = kind === "qr" ? defaultModuleShape(styleClause) : undefined;
+
+  const rowCount = data
+    .split(/\r?\n/)
+    .filter((line) => line.trim().length > 0).length;
+  const action: Extract<AgentAction, { type: "create-bulk-codes" }> = {
+    type: "create-bulk-codes",
+    kind,
+    data: data.slice(0, 20_000),
+  };
+  if (template) action.template = template.slice(0, 300);
+  if (hasHeader !== undefined) action.hasHeader = hasHeader;
+  if (delimiter) action.delimiter = delimiter;
+  if (autoGrid !== undefined) action.autoGrid = autoGrid;
+  if (columns !== undefined) action.columns = columns;
+  if (rows !== undefined) action.rows = rows;
+  if (dims || widthAttr || heightAttr) {
+    action.width = round(width);
+    action.height = round(height);
+  }
+  if (marginRaw !== undefined) action.margin = margin;
+  if (gapXMatch || gapYMatch || genericGap) {
+    action.gapX = gapX;
+    action.gapY = gapY;
+  }
+  if (page !== undefined) action.page = page;
+  if (fill) action.fill = fill;
+  if (background) action.background = background;
+  if (quietMatch) action.quietZone = Math.min(64, Math.max(0, Number(quietMatch[1])));
+  if (format) action.format = format;
+  if (hideText) action.showText = false;
+  else if (/\bshow\s+(?:the\s+)?text\b/i.test(styleClause)) action.showText = true;
+  if (fontSizeMatch) {
+    action.fontSize = Math.min(96, Math.max(6, Number(fontSizeMatch[1])));
+  }
+  if (errorMatch) {
+    action.errorCorrection = errorMatch[1].toUpperCase() as QrErrorCorrection;
+  }
+  if (moduleShape) action.moduleShape = moduleShape;
+
+  const noun = kind === "qr" ? "QR codes" : "barcodes";
+  const detailParts = [`${rowCount} ${rowCount === 1 ? "row" : "rows"}`];
+  if (template) detailParts.push(`template ${template}`);
+  if (page !== undefined) detailParts.push(`page ${page}`);
+  const plan = finalizePlan(
+    [
+      {
+        title: `Add bulk ${noun}`,
+        detail: detailParts.join(" · "),
+        action,
+      },
+    ],
+    `Add bulk ${noun}`,
+    [],
+    "local",
+  );
+  return plan;
+}
+
+function isNegatedAt(text: string, index: number): boolean {
+  const prefix = text.slice(0, index);
+  return /(?:\b(?:don't|do\s+not|not|never|without|keep|avoid|instead\s+of|rather\s+than)\s+(?:(?:to\s+)?(?:hide|hiding|remove|removing|delete|deleting|replace|replacing|cover|covering)\s+)?)$/i.test(
+    prefix,
+  );
+}
+
+function handleTraceClause(clause: string, state: PlanState): boolean {
+  const hint = stripColorNoise(clause);
+  const traceIntent =
+    /\b(?:auto[\s-]?trace|trace|vectori[sz]e|vectoris(?:e|ing))\b/i.test(hint) ||
+    /\bconvert\b[\s\S]*\b(?:to|into)\s+(?:editable\s+)?(?:vectors?|paths?|vector\s+paths?|outlines?)\b/i.test(
+      hint,
+    );
+  if (!traceIntent) return false;
+  const images = state.context.shapes.filter((shape) => shape.type === "image");
+  if (images.length === 0) {
+    state.notes.push("Add an image layer before tracing it to vectors.");
+    return true;
+  }
+
+  let target: AgentTarget | undefined;
+  if (/\b(?:all|every|both)\s+(?:the\s+)?(?:images?|photos?|pictures?)\b/i.test(hint)) {
+    target = { kind: "type", value: "image" };
+  } else if (/\b(?:selected|selection)\b/i.test(hint)) {
+    target = { kind: "selection" };
+  } else {
+    const named =
+      quotedLayerName(clause) ??
+      explicitNamedToken(clause, state.context) ??
+      (/\b(?:named|called|labeled|labelled)\b/i.test(hint)
+        ? contextNamedTokens(clause, state.context)[0]
+        : undefined);
+    if (named) target = { kind: "name", value: named };
+  }
+
+  const mode =
+    /\b(?:silhouette|single[\s-]?colou?r|stencil)\b/i.test(hint)
+      ? "silhouette"
+      : "color";
+  const colorsMatch =
+    /\b(\d{1,2})\s+colou?rs?\b/i.exec(hint) ??
+    /\bcolou?rs?\s*(?:to|of|=)?\s*(\d{1,2})\b/i.exec(hint);
+  let colors: number | undefined;
+  if (colorsMatch) {
+    const value = Number(colorsMatch[1]);
+    if (Number.isFinite(value)) colors = Math.min(24, Math.max(2, Math.round(value)));
+  }
+  const detailMatch = /\b(ultra|high|medium|low)(?:[\s-]?detail)?\b/i.exec(hint);
+  const detail = detailMatch
+    ? (detailMatch[1].toLowerCase() as "low" | "medium" | "high" | "ultra")
+    : undefined;
+  const smoothingMatch = /\b(sharp|balanced|smooth)\b/i.exec(hint);
+  const smoothing = smoothingMatch
+    ? (smoothingMatch[1].toLowerCase() as "sharp" | "balanced" | "smooth")
+    : undefined;
+  const removalMatch =
+    /\b(?:remove|drop|delete|strip|without)\s+(?:the\s+)?(?:solid\s+|white\s+|plain\s+)?background\b/i.exec(
+      hint,
+    );
+  const removeBackground =
+    Boolean(removalMatch && !isNegatedAt(hint, removalMatch.index)) ||
+    /\btransparent\s+background\b/i.test(hint);
+  const hideMatch =
+    /\b(?:hide|remove|delete|replace|cover)\s+(?:the\s+)?(?:original(?:\s+(?:image|photo|picture|layer|source))?|source(?:\s+image)?|image|photo|picture|it)\b|\bhide\s+original\b/i.exec(
+      hint,
+    );
+  const hideOriginal = Boolean(hideMatch && !isNegatedAt(hint, hideMatch.index));
+
+  const parts = [mode];
+  if (colors !== undefined) parts.push(`${colors} colors`);
+  if (detail) parts.push(`${detail} detail`);
+  if (smoothing) parts.push(`${smoothing} smoothing`);
+  if (hideOriginal) parts.push("hide original");
+  add(state, "Trace image", parts.join(" · "), {
+    type: "trace-image",
+    ...(target ? { target } : {}),
+    ...(mode === "silhouette" ? { mode: "silhouette" as const } : {}),
+    ...(colors !== undefined ? { colors } : {}),
+    ...(detail ? { detail } : {}),
+    ...(smoothing ? { smoothing } : {}),
+    ...(removeBackground ? { removeBackground: true } : {}),
+    ...(hideOriginal ? { hideOriginal: true } : {}),
+  });
+  state.hasPendingLast = true;
+  state.pendingSelection = false;
+  state.lastTarget = undefined;
+  state.lastClauseCreated = true;
+  state.createdCount += 1;
+  return true;
+}
+
+function handleViewportClause(clause: string, state: PlanState): boolean {
+  const hint = stripColorNoise(clause);
+  const explicitZoom =
+    /\bzoom(?:\s+level)?\s*(?:to|at|=|:)?\s*(\d{1,4}(?:\.\d+)?)\s*%/i.exec(
+      hint,
+    ) ??
+    /\b(\d{1,4}(?:\.\d+)?)\s*%\s*zoom\b/i.exec(hint) ??
+    /\bzoom\s*(?:to|at|=|:)?\s*(\d+(?:\.\d+)?)\s*x\b/i.exec(hint);
+  if (explicitZoom) {
+    const raw = Number(explicitZoom[1]);
+    if (Number.isFinite(raw)) {
+      const factor = explicitZoom[0].includes("%") || raw > 16 ? raw / 100 : raw;
+      const zoom = Math.min(16, Math.max(0.05, factor));
+      add(state, "Zoom viewport", `${Math.round(zoom * 100)}%`, {
+        type: "viewport",
+        mode: "zoom",
+        zoom: round(zoom),
+      });
+      return true;
+    }
+  }
+
+  if (
+    /\b(?:zoom\s+in|zoom\s+closer|increase\s+(?:the\s+)?zoom|magnify)\b/i.test(
+      hint,
+    ) &&
+    !/\bzoom\s+in\s+to\s+fit\b/i.test(hint)
+  ) {
+    add(state, "Zoom viewport", "Zoom in", {
+      type: "viewport",
+      mode: "zoom-in",
+    });
+    return true;
+  }
+  if (/\b(?:zoom\s+out|decrease\s+(?:the\s+)?zoom|zoom\s+further)\b/i.test(hint)) {
+    add(state, "Zoom viewport", "Zoom out", {
+      type: "viewport",
+      mode: "zoom-out",
+    });
+    return true;
+  }
+  if (
+    /\b(?:actual\s+size|real\s+size|1:1\s+(?:zoom|view|scale)|100\s*(?:%|percent)(?:\s+zoom)?|zoom\s+(?:to\s+)?(?:100\s*%|actual|full\s+size))\b/i.test(
+      hint,
+    )
+  ) {
+    add(state, "Zoom viewport", "Actual size (100%)", {
+      type: "viewport",
+      mode: "actual",
+    });
+    return true;
+  }
+  if (
+    /\b(?:fit\s+(?:the\s+)?(?:page|artboard|canvas|design|view|screen|everything)|zoom\s+to\s+fit|zoom\s+to\s+(?:the\s+)?(?:page|artboard|canvas|design)|fit\s+to\s+(?:screen|view|page|window)|fit\s+page)\b/i.test(
+      hint,
+    ) ||
+    /^\s*(?:please\s+)?fit\s*$/i.test(hint)
+  ) {
+    add(state, "Zoom viewport", "Fit the page in view", {
+      type: "viewport",
+      mode: "fit",
+    });
+    return true;
+  }
+
+  if (/\b(?:pan|scroll)\s+(?:the\s+)?(?:canvas|viewport|view|page|screen)\b/i.test(hint) || /^\s*(?:please\s+)?pan\b/i.test(hint)) {
+    let dx = 0;
+    let dy = 0;
+    const pair =
+      /\b(?:by\s+|to\s+)?(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\b/i.exec(
+        hint.slice(Math.max(0, hint.toLowerCase().indexOf("pan"))),
+      );
+    if (pair) {
+      dx = Number(pair[1]);
+      dy = Number(pair[2]);
+    } else {
+      const directions = Array.from(
+        hint.matchAll(
+          /\b(left|right|up|down)\b(?:\s+by)?\s*(\d{1,4})?\s*(?:px|pixels?)?/gi,
+        ),
+      );
+      for (const match of directions) {
+        const word = match[1].toLowerCase();
+        const amount = match[2] ? Number(match[2]) : 80;
+        if (word === "left") dx -= amount;
+        if (word === "right") dx += amount;
+        if (word === "up") dy -= amount;
+        if (word === "down") dy += amount;
+      }
+    }
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) {
+      state.notes.push(
+        "Say which way to pan, for example “Pan the canvas right 100”.",
+      );
+      return true;
+    }
+    add(
+      state,
+      "Pan viewport",
+      `Δ ${round(dx)}, ${round(dy)}`,
+      {
+        type: "pan-viewport",
+        ...(dx !== 0 ? { dx: round(dx) } : {}),
+        ...(dy !== 0 ? { dy: round(dy) } : {}),
+      },
+    );
+    return true;
+  }
+  return false;
+}
+
+function handlePreferencesClause(clause: string, state: PlanState): boolean {
+  const action: Extract<AgentAction, { type: "set-preferences" }> = {
+    type: "set-preferences",
+  };
+  const parts: string[] = [];
+  const hint = stripColorNoise(clause);
+
+  const snappingOff =
+    /\b(?:disable|turn\s+off|switch\s+off|stop)\s+(?:the\s+)?snapping\b|\bsnapping\s+(?:off|disabled)\b|\bno\s+snapping\b|\bunsnap\b|\bsnap\s+off\b/i.test(
+      hint,
+    );
+  const snappingOn =
+    /\b(?:enable|turn\s+on|switch\s+on|use)\s+(?:the\s+)?snapping\b|\bsnapping\s+(?:on|enabled)\b|\bsnap\s+on\b/i.test(
+      hint,
+    );
+  if (snappingOff && !snappingOn) {
+    action.snapping = false;
+    parts.push("snapping off");
+  } else if (snappingOn && !snappingOff) {
+    action.snapping = true;
+    parts.push("snapping on");
+  }
+
+  const themeMatch =
+    /\b(?:theme|canvas(?:\s+theme)?|mode)\s*(?:to|as|=|:)?\s*(dark|grey|gray|light)\b/i.exec(
+      hint,
+    ) ?? /\b(dark|grey|gray|light)\s+(?:theme|mode|canvas)\b/i.exec(hint);
+  if (themeMatch) {
+    const raw = themeMatch[1].toLowerCase();
+    const theme = raw === "gray" ? "grey" : (raw as "dark" | "grey" | "light");
+    action.theme = theme;
+    parts.push(`${theme} theme`);
+  }
+
+  const unitMatch =
+    /\b(?:units?|measure(?:ments?)?|sizes?)\s*(?:to|as|=|:|in)?\s*(px|pixels?|mm|millimet(?:er|re)s?|cm|centimet(?:er|re)s?|in|inch(?:es)?)\b/i.exec(
+      hint,
+    ) ??
+    /\b(?:in|use|switch\s+to|show)\s+(px|pixels?|mm|millimet(?:er|re)s?|cm|centimet(?:er|re)s?|inch(?:es)?|inches)\b/i.exec(
+      hint,
+    );
+  if (unitMatch) {
+    const raw = unitMatch[1].toLowerCase();
+    const unit = raw.startsWith("p")
+      ? "px"
+      : raw.startsWith("mm") || raw.startsWith("millim")
+        ? "mm"
+        : raw.startsWith("cm") || raw.startsWith("centim")
+          ? "cm"
+          : "in";
+    action.unit = unit;
+    parts.push(`${unit} units`);
+  }
+
+  if (
+    action.snapping === undefined &&
+    action.theme === undefined &&
+    action.unit === undefined
+  ) {
+    return false;
+  }
+  const previous = state.drafts[state.drafts.length - 1];
+  if (previous && previous.action.type === "set-preferences") {
+    previous.action = { ...previous.action, ...action };
+    previous.detail = [previous.detail, ...parts].join(" · ");
+    state.hasPendingLast = false;
+    state.pendingSelection = false;
+    state.lastTarget = undefined;
+    return true;
+  }
+  add(state, "Update workspace", parts.join(" · "), action);
+  state.hasPendingLast = false;
+  state.pendingSelection = false;
+  state.lastTarget = undefined;
+  return true;
+}
+
+function resolveClipboardTarget(
+  clause: string,
+  state: PlanState,
+): AgentTarget | undefined {
+  const hint = stripColorNoise(clause);
+  if (/\b(?:selected|selection)\b/i.test(hint)) {
+    return { kind: "selection" };
+  }
+  const quoted = quotedLayerName(clause);
+  if (quoted) return { kind: "name", value: quoted };
+  const namedTokens = contextNamedTokens(clause, state.context);
+  if (namedTokens.length > 1) {
+    return { kind: "names", values: namedTokens };
+  }
+  if (namedTokens.length === 1) {
+    return { kind: "name", value: namedTokens[0] };
+  }
+  const named = explicitNamedToken(clause, state.context);
+  if (named) return { kind: "name", value: named };
+  if (/\b(?:all|everything)\b/i.test(hint)) return { kind: "all" };
+  if (/\b(?:last|latest|newest)\b/i.test(hint)) return { kind: "last" };
+  const type = findTypeInClause(hint);
+  if (type) return { kind: "type", value: type };
+  return undefined;
+}
+
+function handleClipboardClause(clause: string, state: PlanState): boolean {
+  const hint = stripColorNoise(clause);
+  if (/\bpaste\b/i.test(hint)) {
+    add(state, "Paste layers", "Paste from the clipboard", {
+      type: "paste-clipboard",
+    });
+    state.hasPendingLast = true;
+    state.pendingSelection = false;
+    state.lastTarget = undefined;
+    state.lastClauseCreated = true;
+    state.createdCount += 1;
+    return true;
+  }
+  if (/\bcut\b/i.test(hint) && !/\bcut[\s-]?(?:out|off)\b/i.test(hint)) {
+    const target = resolveClipboardTarget(clause, state);
+    add(state, "Cut layers", describeTarget(target), {
+      type: "cut-selection",
+      ...(target ? { target } : {}),
+    });
+    state.hasPendingLast = false;
+    state.pendingSelection = false;
+    state.lastTarget = undefined;
+    return true;
+  }
+  if (/\bcopy\b/i.test(hint)) {
+    const clipboardish =
+      /\bclipboard\b/i.test(hint) || /\b(?:selected|selection)\b/i.test(hint);
+    const duplicateish =
+      /\b(?:duplicate|clone|replicate|offset|times|copies|gap|right|left|up|down|horizontal|vertical)\b|\b\d+\s*px\b/i.test(
+        hint,
+      );
+    if (clipboardish && !duplicateish) {
+      const target = resolveClipboardTarget(clause, state);
+      add(state, "Copy layers", describeTarget(target), {
+        type: "copy-selection",
+        ...(target ? { target } : {}),
+      });
+      state.hasPendingLast = false;
+      state.pendingSelection = false;
+      state.lastTarget = undefined;
+      return true;
+    }
+  }
+  return false;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1099,6 +2098,20 @@ function handleDocumentClause(clause: string, state: PlanState): boolean {
   return true;
 }
 
+function parsePageNumber(clause: string): number | undefined {
+  const match = /\bpage\s*(?:number\s*)?(\d{1,3})\b/i.exec(clause);
+  if (!match) return undefined;
+  const value = Number(match[1]);
+  if (!Number.isFinite(value) || value < 1) return undefined;
+  return Math.min(100, Math.round(value));
+}
+
+function parseRenamePageNumber(clause: string): number | undefined {
+  const split = /\b(?:to|as)\b/i.exec(clause);
+  const head = split ? clause.slice(0, split.index) : clause;
+  return parsePageNumber(head);
+}
+
 function extractPageName(clause: string): string | null {
   const quoted = extractQuoted(clause);
   if (quoted[0]) return quoted[0].slice(0, 80);
@@ -1150,7 +2163,17 @@ function handlePagesClause(clause: string, state: PlanState): boolean {
       );
       return true;
     }
-    add(state, "Rename page", `“${name}”`, { type: "rename-page", name });
+    const renamePageNumber = parseRenamePageNumber(clause);
+    add(
+      state,
+      "Rename page",
+      `${renamePageNumber !== undefined ? `Page ${renamePageNumber} → ` : ""}“${name}”`,
+      {
+        type: "rename-page",
+        name,
+        ...(renamePageNumber !== undefined ? { page: renamePageNumber } : {}),
+      },
+    );
     return true;
   }
 
@@ -1187,9 +2210,28 @@ function handlePagesClause(clause: string, state: PlanState): boolean {
       clause,
     )
   ) {
-    add(state, "Duplicate page", "Copy the current page", {
-      type: "duplicate-page",
-    });
+    const pageNumber = parsePageNumber(clause);
+    if (
+      pageNumber !== undefined &&
+      (state.context.pages?.length ?? 0) > 0 &&
+      pageNumber > (state.context.pages?.length ?? 0)
+    ) {
+      state.notes.push(
+        `This document has ${state.context.pages?.length} ${
+          state.context.pages?.length === 1 ? "page" : "pages"
+        }.`,
+      );
+      return true;
+    }
+    add(
+      state,
+      "Duplicate page",
+      pageNumber !== undefined ? `Duplicate page ${pageNumber}` : "Copy the current page",
+      {
+        type: "duplicate-page",
+        ...(pageNumber !== undefined ? { page: pageNumber } : {}),
+      },
+    );
     state.pendingPageRename = true;
     return true;
   }
@@ -1200,22 +2242,168 @@ function handlePagesClause(clause: string, state: PlanState): boolean {
       clause,
     )
   ) {
+    const pageNumber = parsePageNumber(clause);
     if ((state.context.pages?.length ?? 1) <= 1) {
       state.notes.push("A document needs at least one page, so this page can't be deleted.");
       return true;
     }
-    add(state, "Delete page", "Remove the current page", {
-      type: "delete-page",
-    });
+    if (
+      pageNumber !== undefined &&
+      (state.context.pages?.length ?? 0) > 0 &&
+      pageNumber > (state.context.pages?.length ?? 0)
+    ) {
+      state.notes.push(
+        `This document has ${state.context.pages?.length} ${
+          state.context.pages?.length === 1 ? "page" : "pages"
+        }.`,
+      );
+      return true;
+    }
+    add(
+      state,
+      "Delete page",
+      pageNumber !== undefined ? `Delete page ${pageNumber}` : "Remove the current page",
+      {
+        type: "delete-page",
+        ...(pageNumber !== undefined ? { page: pageNumber } : {}),
+      },
+    );
     return true;
   }
 
-  // Switch page
   const pages = state.context.pages ?? [];
   const activeIndex = Math.max(
     0,
     pages.findIndex((page) => page.id === state.context.activePageId),
   );
+  const pageCount = pages.length || 1;
+
+  // Move page earlier/later
+  const moveMatch =
+    /\b(?:move|bring|send)\s+(?:the\s+|this\s+|current\s+|active\s+)?page(?:\s+(\d{1,3}))?\b/i.exec(
+      clause,
+    );
+  if (moveMatch) {
+    const rawPage = moveMatch[1] ? Number(moveMatch[1]) : undefined;
+    const pageNumber =
+      rawPage !== undefined && Number.isFinite(rawPage) && rawPage >= 1
+        ? Math.min(100, Math.round(rawPage))
+        : undefined;
+    if (
+      rawPage !== undefined &&
+      (pageNumber === undefined ||
+        (pages.length > 0 && (pageNumber < 1 || pageNumber > pages.length)))
+    ) {
+      state.notes.push(
+        `This document has ${pages.length} ${pages.length === 1 ? "page" : "pages"}.`,
+      );
+      return true;
+    }
+    const pageIndex =
+      pageNumber !== undefined ? pageNumber - 1 : activeIndex;
+    const rest = clause.slice(moveMatch.index + moveMatch[0].length);
+    let direction: "up" | "down" | null = null;
+    let steps: number | undefined;
+
+    const toPosMatch =
+      /\bto\s+(?:position|slot|place|index)\s*(\d{1,3})\b/i.exec(rest) ??
+      /\bto\s+page\s*(\d{1,3})\b/i.exec(rest);
+    const toFront =
+      /\b(?:to\s+(?:the\s+)?(?:front|top|start|beginning|first)|first\s+in\s+the\s+(?:list|order))\b/i.test(
+        rest,
+      );
+    const toBack =
+      /\b(?:to\s+(?:the\s+)?(?:back|bottom|end|last)|last\s+in\s+the\s+(?:list|order))\b/i.test(
+        rest,
+      );
+    const directionMatch =
+      /\b(up|earlier|left|backward|back|down|later|right|forward|ahead)\b/i.exec(
+        rest,
+      );
+    const stepMatch =
+      /\b(?:by\s+)?(\d{1,2})\s*(?:pages?|positions?|slots?|steps?|places?)\b/i.exec(
+        rest,
+      ) ?? /\b(?:up|down|earlier|later)\s+(?:by\s+)?(\d{1,2})\b/i.exec(rest);
+
+    if (toPosMatch) {
+      const position = Number(toPosMatch[1]);
+      if (
+        !Number.isFinite(position) ||
+        position < 1 ||
+        (pages.length > 0 && position > pages.length)
+      ) {
+        state.notes.push(
+          `This document has ${pages.length} ${pages.length === 1 ? "page" : "pages"}.`,
+        );
+        return true;
+      }
+      if (Math.round(position) === pageIndex + 1) {
+        state.notes.push(`Page ${position} is already at position ${position}.`);
+        return true;
+      }
+      direction = position < pageIndex + 1 ? "up" : "down";
+      steps = Math.abs(Math.round(position) - (pageIndex + 1));
+    } else if (toFront && !toBack) {
+      direction = "up";
+      steps = pageIndex;
+    } else if (toBack && !toFront) {
+      direction = "down";
+      steps = pageCount - 1 - pageIndex;
+    } else if (directionMatch) {
+      const word = directionMatch[1].toLowerCase();
+      direction =
+        word === "up" ||
+        word === "earlier" ||
+        word === "left" ||
+        word === "backward" ||
+        word === "back"
+          ? "up"
+          : "down";
+      const rawSteps = stepMatch ? Number(stepMatch[1]) : 1;
+      steps = Number.isFinite(rawSteps)
+        ? Math.min(99, Math.max(1, Math.round(rawSteps)))
+        : 1;
+    }
+
+    if (!direction) {
+      state.notes.push(
+        "Say where to move the page, for example “Move page 2 to the top”.",
+      );
+      return true;
+    }
+    if (steps !== undefined) {
+      const maxSteps =
+        direction === "up" ? pageIndex : Math.max(0, pageCount - 1 - pageIndex);
+      if (maxSteps <= 0) {
+        state.notes.push(
+          direction === "up"
+            ? `Page ${pageIndex + 1} is already the first page.`
+            : `Page ${pageIndex + 1} is already the last page.`,
+        );
+        return true;
+      }
+      steps = Math.min(99, maxSteps, Math.max(1, Math.round(steps)));
+    }
+    add(
+      state,
+      "Move page",
+      `Page ${pageNumber ?? activeIndex + 1} ${
+        direction === "up" ? "earlier" : "later"
+      }${steps && steps > 1 ? ` by ${steps}` : ""}`,
+      {
+        type: "move-page",
+        ...(pageNumber !== undefined ? { page: pageNumber } : {}),
+        direction,
+        ...(steps !== undefined ? { steps } : {}),
+      },
+    );
+    state.hasPendingLast = false;
+    state.pendingSelection = false;
+    state.lastTarget = undefined;
+    return true;
+  }
+
+  // Switch page
   let targetPage: number | null = null;
   const numbered = /\bpage\s*(\d{1,3})\b/i.exec(clause);
   if (numbered && /\b(?:go|switch|jump|open|select|show|view|turn\s+to|move\s+to)\b/i.test(clause)) {
@@ -1457,21 +2645,40 @@ function handleArrangeClause(clause: string, state: PlanState): boolean {
 }
 
 function handleSelectClause(clause: string, state: PlanState): boolean {
+  const hint = stripColorNoise(clause);
+  if (
+    /\b(?:deselect|unselect|de-select|clear\s+(?:the\s+)?selection|select\s+none)\b/i.test(
+      hint,
+    )
+  ) {
+    add(state, "Clear selection", "Deselect all layers", { type: "deselect" });
+    state.hasPendingLast = false;
+    state.pendingSelection = false;
+    state.lastTarget = undefined;
+    return true;
+  }
   if (!/^(?:please\s+)?(?:select|pick|choose)\b/i.test(clause.trim())) return false;
 
   let target: AgentTarget | undefined;
-  if (/\b(?:everything|all\s+(?:layers?|shapes?|items?|objects?))\b/i.test(clause)) {
-    target = { kind: "all" };
-  } else {
-    const named = quotedLayerName(clause) ?? explicitNamedToken(clause, state.context);
-    const type = findTypeInClause(clause);
-    if (named) target = { kind: "name", value: named };
-    else if (type) target = { kind: "type", value: type };
-    else if (/\b(?:all|every)\b/i.test(clause) && /\blayers?|\bshapes?\b/i.test(clause)) {
-      target = { kind: "all" };
-    } else if (/\b(?:last|latest|newest)\b/i.test(clause)) {
-      target = { kind: "last" };
-    }
+  const named = quotedLayerName(clause) ?? explicitNamedToken(clause, state.context);
+  const type = findTypeInClause(clause);
+  if (named) {
+    target = { kind: "name", value: named };
+  } else if (type) {
+    target = { kind: "type", value: type };
+  } else if (
+    /\b(?:everything|all|every)\b/i.test(hint) &&
+    !/\b(?:last|latest|newest)\b/i.test(hint)
+  ) {
+    add(state, "Select all", "Select every layer on the page", {
+      type: "select-all",
+    });
+    state.hasPendingLast = false;
+    state.pendingSelection = true;
+    state.lastTarget = { kind: "all" };
+    return true;
+  } else if (/\b(?:last|latest|newest)\b/i.test(hint)) {
+    target = { kind: "last" };
   }
 
   if (!target) {
@@ -1487,6 +2694,13 @@ function handleSelectClause(clause: string, state: PlanState): boolean {
 
 function handleDeleteClause(clause: string, state: PlanState): boolean {
   if (!/\b(?:delete|remove|erase|clear)\b/i.test(clause)) return false;
+  if (
+    /\b(?:background|backdrop)\b/i.test(clause) &&
+    !findTypeInClause(clause) &&
+    !/\b(?:layer|shape|object|text|image|photo|title)\b/i.test(clause)
+  ) {
+    return false;
+  }
   // Avoid stealing "remove background" style page edits handled elsewhere.
   const { target } = parseTarget(clause, state, true);
   if (!target) {
@@ -1945,6 +3159,9 @@ export function createLocalPlan(
     };
   }
 
+  const bulkPlan = buildBulkCodesPlan(trimmed, context);
+  if (bulkPlan) return bulkPlan;
+
   const designPlan = buildDesignPlan(trimmed, context, approvedBrief);
   if (designPlan) return designPlan;
 
@@ -1972,6 +3189,36 @@ export function createLocalPlan(
     ).length;
     state.lastClauseCreated = false;
 
+    const backgroundRemoval =
+      /^(?:please\s+|then\s+)?(?:remove|drop|delete|strip|erase|clear)\s+(?:the\s+)?(?:solid\s+|white\s+|plain\s+)?background(?:\s+from\s+(?:the\s+)?(?:image|photo|picture|artwork|trace))?\s*$/i.exec(
+        clause.trim(),
+      );
+    if (backgroundRemoval) {
+      const previous = state.drafts[state.drafts.length - 1];
+      if (previous && previous.action.type === "trace-image") {
+        previous.action = { ...previous.action, removeBackground: true };
+        if (!previous.detail.includes("remove background")) {
+          previous.detail = `${previous.detail} · remove background`;
+        }
+        continue;
+      }
+    }
+
+    const hideOriginalClause =
+      /^(?:please\s+|then\s+)?(?:hide|remove|delete|replace|cover)\s+(?:the\s+)?(?:original(?:\s+(?:image|photo|picture|layer|source))?|source(?:\s+image)?|image|photo|picture|it)\s*$/i.test(
+        clause.trim(),
+      );
+    if (hideOriginalClause) {
+      const previous = state.drafts[state.drafts.length - 1];
+      if (previous && previous.action.type === "trace-image") {
+        previous.action = { ...previous.action, hideOriginal: true };
+        if (!previous.detail.includes("hide original")) {
+          previous.detail = `${previous.detail} · hide original`;
+        }
+        continue;
+      }
+    }
+
     if (handleDocumentClause(clause, state)) {
       state.lastClauseCreated = false;
       continue;
@@ -1983,6 +3230,26 @@ export function createLocalPlan(
     }
 
     if (handlePageClause(clause, state)) {
+      state.lastClauseCreated = false;
+      continue;
+    }
+
+    if (handlePreferencesClause(clause, state)) {
+      state.lastClauseCreated = false;
+      continue;
+    }
+
+    if (handleViewportClause(clause, state)) {
+      state.lastClauseCreated = false;
+      continue;
+    }
+
+    if (handleTraceClause(clause, state)) {
+      state.lastClauseCreated = false;
+      continue;
+    }
+
+    if (handleClipboardClause(clause, state)) {
       state.lastClauseCreated = false;
       continue;
     }
@@ -2057,4 +3324,13 @@ export const PLANNER_EXAMPLES: string[] = [
   "Align the title to the center of the page, then bring the card to the front.",
   "Add a page and rename it to \"Cover\".",
   "Rename this document to \"Launch Kit\".",
+  "Add a 6-point star 180x180 in gold and a hexagon 220x220 with a navy outline.",
+  "Draw a closed path through 100,100 260,80 320,240 140,280 with a coral stroke.",
+  "Add an artistic text layer saying \"Hello\" in bold serif type.",
+  "Add bulk QR codes from this CSV: \"Name,URL\\nHome,https://vectorpilot.tech\\nDocs,https://vectorpilot.tech/docs\" with template \"{{2}}\" and 3 columns.",
+  "Trace the selected image with 6 colors, high detail and remove the background.",
+  "Zoom to fit, then pan the canvas right 120.",
+  "Move page 2 to the top, then switch to page 1.",
+  "Turn snapping off, use the light theme and show units in millimeters.",
+  "Copy the selected layers, then paste them.",
 ];

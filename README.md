@@ -189,12 +189,19 @@ Postgres with row-level security.
   panel. Describe a poster, flyer, social post, story, banner, invitation, card
   or business card, or ask to edit the layers already on the canvas
 - The agent returns a plan of constrained editor actions: page
-  size/background, create/update/move/duplicate/delete, select, align,
-  distribute, reorder (bring to front/forward, send backward/to back),
-  group/ungroup, document rename, page add/duplicate/delete/rename/switch,
-  QR/barcode creation, code edits and occasional minimalist AI image creation.
-  Existing layers can be targeted by their name from the current document
-  context, by selection, type, all layers or the last-created layer
+  size/background, create/update/move/duplicate/delete, select/select all/
+  deselect, align, distribute, reorder (bring to front/forward, send
+  backward/to back), group/ungroup, copy/cut/paste through the editor
+  clipboard, document rename, page add/duplicate/delete/rename/move/switch
+  (including targeting a page number), rectangles/ellipses/lines, polygons
+  (triangles, diamonds, hexagons, custom side counts), stars (custom point
+  counts and inner radius), custom paths from node lists, artistic or paragraph
+  text, QR/barcode creation, bulk QR/barcode sheets from CSV/TSV data, code
+  edits, client-side image tracing into editable vector paths, viewport
+  fit/actual-size/zoom/pan, workspace snapping/theme/unit preferences and
+  occasional minimalist AI image creation. Existing layers can be targeted by
+  their name from the current document context, by selection, type, all layers
+  or the last-created layer
 - **AI images (minimal usage)**: when a prompt asks for a photo, picture,
   illustration, artwork, logo graphic, mascot or background image, the planner
   can add one `create-image` task (explicit commands such as `Generate a
@@ -218,19 +225,34 @@ Postgres with row-level security.
   and use **Apply plan**; applying a reviewed plan also closes the dialog. Each
   task reports whether it applied, failed or was skipped
 - **Edit any task** in the review flow with its pencil button: change page size
-  and background, shape geometry/radius/colour/opacity, text content and
-  typography, QR/barcode data and colours, image position/size/opacity,
-  move/duplicate offsets, alignment, distribution, stacking order, document
-  and page names or page switches. Edited values are
-  re-validated through the same sanitizer. If a plan was already auto-applied
-  and the dialog stayed open because some tasks failed, opening the editor
-  reverts that applied batch only while it is still the latest workspace
-  change
+  and background, shape geometry/radius/colour/opacity, polygon sides, star
+  points/inner ratio, path nodes/closed state, line endpoints, text content,
+  mode and typography, QR/barcode data and colours, bulk code data/template/
+  delimiter/header/grid/options, trace mode/colours/detail/smoothing/background
+  removal/hide-original, image position/size/opacity, move/duplicate offsets,
+  alignment, distribution, stacking order, viewport zoom/pan, workspace
+  preferences, document and page names, page moves or page switches. Edited
+  values are re-validated through the same sanitizer. If a plan was already
+  auto-applied and the dialog stayed open because some tasks failed, opening
+  the editor reverts that applied batch only while it is still the latest
+  workspace change
+- **Image tracing from prompts**: `Trace the selected image with 6 colors and
+  high detail`, `Vectorize the logo as a silhouette` or `Convert the image to
+  vectors and remove the background` run the same client-side tracer as the
+  inspector and add ordinary editable `PathShape` layers in one undo batch.
+  The source image stays visible unless the prompt explicitly asks to hide or
+  replace it
 - A deterministic offline planner is always available with no API key. It
   understands composite layouts plus commands such as `Add a red rectangle
   320x180 at 100, 120`, `Make the selected layers bold and white`, `Distribute
   the selected layers horizontally`, `Add a QR code for https://vectorpilot.app`,
-  `Center the title on the page`, `Bring the card to the front`,
+  `Add a 6-point star 180x180 in gold`, `Draw a closed path through 100,100
+  260,80 320,240`, `Add an artistic text layer saying "Hello"`, `Add bulk QR
+  codes from this CSV: "Name,URL\nHome,https://vectorpilot.tech" with template
+  "{{2}}"`, `Trace the selected image with 6 colors`, `Zoom to fit`, `Pan the
+  canvas right 120`, `Move page 2 to the top`, `Turn snapping off, use the
+  light theme and show units in millimeters`, `Copy the selected layers, then
+  paste them`, `Center the title on the page`, `Bring the card to the front`,
   `Rename this document to Launch`, `Add a page and rename it to Cover`,
   `Go to page 2`, or `Generate a minimalist illustration of a paper boat`.
   Explicit image prompts use the configured OpenAI-compatible image provider
@@ -783,10 +805,14 @@ scripts/
 - The AI agent shares one constrained plan format between the offline planner
   and the optional model route (`src/lib/ai/types.ts`). Model output is never
   trusted directly: it is parsed into a plan, sanitized action by action, and
-  executed by `src/lib/ai/executor.ts` inside one history batch. No AI settings
-  are stored in documents; the model is configured only through server
-  environment variables (`VECTORPILOT_AI_API_KEY` / `OPENAI_API_KEY`,
-  `VECTORPILOT_AI_BASE_URL`, `VECTORPILOT_AI_MODEL`) and runs without a key in local mode.
+  executed by `src/lib/ai/executor.ts` inside one history batch. Image trace
+  tasks are computed asynchronously before that batch starts so the resulting
+  paths still undo as one step. Workspace preferences changed by the agent
+  (snapping, canvas theme, size unit) stay editor-only and are never written
+  into documents or exports. No AI settings are stored in documents; the model
+  is configured only through server environment variables
+  (`VECTORPILOT_AI_API_KEY` / `OPENAI_API_KEY`, `VECTORPILOT_AI_BASE_URL`,
+  `VECTORPILOT_AI_MODEL`) and runs without a key in local mode.
 - New shapes use the VectorPilot accent (`#FF6B57`) and rounded corners by default;
   tweak them in `src/lib/editor/factories.ts`.
 - Accounts and sessions are provided by Supabase Auth (`@supabase/supabase-js`

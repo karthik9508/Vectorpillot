@@ -8,13 +8,17 @@
  */
 
 import type { AlignMode, DistributeAxis } from "@/lib/editor/arrange";
+import type { CanvasTheme } from "@/lib/editor/canvas-theme";
+import type { Unit } from "@/lib/editor/page-presets";
 import type {
   BarcodeFormat,
   FontSlant,
+  PathNode,
   QrErrorCorrection,
   QrModuleShape,
   ShapeType,
   TextAlign,
+  TextMode,
 } from "@/lib/editor/types";
 
 export const MAX_PROMPT_LENGTH = 2000;
@@ -43,6 +47,14 @@ export type AgentPatch = Partial<{
   y: number;
   width: number;
   height: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  nodes: PathNode[];
+  holes: PathNode[][];
+  closed: boolean;
+  mode: TextMode;
   text: string;
   fontSize: number;
   fontFamily: string;
@@ -92,11 +104,49 @@ export type AgentAction =
       name?: string;
     }
   | {
+      type: "create-polygon";
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      sides?: number;
+      fill?: string;
+      stroke?: string;
+      strokeWidth?: number;
+      opacity?: number;
+      name?: string;
+    }
+  | {
+      type: "create-star";
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      points?: number;
+      innerRatio?: number;
+      fill?: string;
+      stroke?: string;
+      strokeWidth?: number;
+      opacity?: number;
+      name?: string;
+    }
+  | {
+      type: "create-path";
+      nodes: PathNode[];
+      closed?: boolean;
+      fill?: string;
+      stroke?: string;
+      strokeWidth?: number;
+      opacity?: number;
+      name?: string;
+    }
+  | {
       type: "create-text";
       text: string;
       x?: number;
       y?: number;
       width?: number;
+      mode?: TextMode;
       fontSize?: number;
       fontFamily?: string;
       fontWeight?: number;
@@ -150,6 +200,43 @@ export type AgentAction =
       opacity?: number;
       name?: string;
     }
+  | {
+      /** Variable-data sheet of QR codes or barcodes built from CSV/TSV text. */
+      type: "create-bulk-codes";
+      kind: "qr" | "barcode";
+      data: string;
+      template?: string;
+      hasHeader?: boolean;
+      delimiter?: "," | "\t" | ";";
+      autoGrid?: boolean;
+      columns?: number;
+      rows?: number;
+      margin?: number;
+      gapX?: number;
+      gapY?: number;
+      page?: number;
+      width?: number;
+      height?: number;
+      fill?: string;
+      background?: string;
+      quietZone?: number;
+      format?: BarcodeFormat;
+      showText?: boolean;
+      fontSize?: number;
+      errorCorrection?: QrErrorCorrection;
+      moduleShape?: QrModuleShape;
+    }
+  | {
+      /** Client-side vector trace of one or more image layers. */
+      type: "trace-image";
+      target?: AgentTarget;
+      mode?: "color" | "silhouette";
+      colors?: number;
+      detail?: "low" | "medium" | "high" | "ultra";
+      smoothing?: "sharp" | "balanced" | "smooth";
+      removeBackground?: boolean;
+      hideOriginal?: boolean;
+    }
   | { type: "update-target"; target?: AgentTarget; patch: AgentPatch }
   | { type: "delete-target"; target?: AgentTarget }
   | {
@@ -186,13 +273,39 @@ export type AgentAction =
   | { type: "set-page"; width?: number; height?: number; background?: string }
   | { type: "rename-document"; name: string }
   | { type: "add-page" }
-  | { type: "duplicate-page" }
-  | { type: "delete-page" }
-  | { type: "rename-page"; name: string }
+  | { type: "duplicate-page"; page?: number }
+  | { type: "delete-page"; page?: number }
+  | { type: "rename-page"; name: string; page?: number }
+  | {
+      /** Moves a page earlier or later in the page list. */
+      type: "move-page";
+      page?: number;
+      direction: "up" | "down";
+      steps?: number;
+    }
   | {
       /** Switches to a page by 1-based position in the page list. */
       type: "select-page";
       page: number;
+    }
+  | {
+      type: "viewport";
+      mode: "fit" | "actual" | "zoom-in" | "zoom-out" | "zoom";
+      /** Zoom factor for mode "zoom" (1 = 100%). */
+      zoom?: number;
+    }
+  | { type: "pan-viewport"; dx?: number; dy?: number }
+  | { type: "select-all" }
+  | { type: "deselect" }
+  | { type: "copy-selection"; target?: AgentTarget }
+  | { type: "cut-selection"; target?: AgentTarget }
+  | { type: "paste-clipboard" }
+  | {
+      /** Editor-only workspace preferences; never saved into documents. */
+      type: "set-preferences";
+      snapping?: boolean;
+      theme?: CanvasTheme;
+      unit?: Unit;
     };
 
 export type ReorderPosition = "front" | "back" | "forward" | "backward";

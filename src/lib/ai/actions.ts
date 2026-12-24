@@ -12,12 +12,19 @@ import {
   isQrErrorCorrection,
   isQrModuleShape,
 } from "@/lib/editor/codes";
-import { MAX_PAGE_SIZE, MIN_PAGE_SIZE } from "@/lib/editor/page-presets";
+import type { CanvasTheme } from "@/lib/editor/canvas-theme";
+import {
+  isUnit,
+  MAX_PAGE_SIZE,
+  MIN_PAGE_SIZE,
+} from "@/lib/editor/page-presets";
 import { TEXT_FONT_OPTIONS } from "@/lib/editor/text";
 import type {
   FontSlant,
+  PathNode,
   ShapeType,
   TextAlign,
+  TextMode,
 } from "@/lib/editor/types";
 import {
   MAX_AGENT_TASKS,
@@ -33,6 +40,9 @@ export const MAX_COORDINATE = 1_000_000;
 export const MAX_TEXT_LENGTH = 2000;
 export const MAX_DATA_LENGTH = 4000;
 export const MAX_IMAGE_PROMPT_LENGTH = 1200;
+export const MAX_AGENT_PATH_NODES = 1000;
+export const MAX_BULK_DATA_LENGTH = 20_000;
+export const MAX_BULK_TEMPLATE_LENGTH = 300;
 
 const MAX_IMAGE_DATA_URL = 32 * 1024 * 1024;
 const IMAGE_DATA_URL =
@@ -93,7 +103,14 @@ const ALIGN_MODES: AlignMode[] = [
 ];
 
 const TEXT_ALIGNS: TextAlign[] = ["left", "center", "right"];
+const TEXT_MODES: TextMode[] = ["artistic", "paragraph"];
 const FONT_SLANT: FontSlant[] = ["normal", "italic"];
+const CANVAS_THEMES: CanvasTheme[] = ["dark", "grey", "light"];
+const TRACE_MODES = ["color", "silhouette"] as const;
+const TRACE_DETAILS = ["low", "medium", "high", "ultra"] as const;
+const TRACE_SMOOTHINGS = ["sharp", "balanced", "smooth"] as const;
+const BULK_KINDS = ["qr", "barcode"] as const;
+const BULK_DELIMITERS = [",", "\t", ";"] as const;
 
 export function normalizeHexColor(input: string): string | null {
   const trimmed = input.trim().replace(/^#/, "");
@@ -213,6 +230,59 @@ function valueString(value: unknown, max: number): string | undefined {
   return value.slice(0, max);
 }
 
+function sanitizePathNodes(
+  raw: unknown,
+  minNodes = 2,
+  maxNodes = MAX_AGENT_PATH_NODES,
+): PathNode[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const nodes: PathNode[] = [];
+  for (const item of raw.slice(0, maxNodes)) {
+    const node = asRecord(item);
+    if (!node) continue;
+    const x = finiteNumber(node.x, -MAX_COORDINATE, MAX_COORDINATE);
+    const y = finiteNumber(node.y, -MAX_COORDINATE, MAX_COORDINATE);
+    if (x === undefined || y === undefined) continue;
+    const clean: PathNode = { x, y };
+    const inX = finiteNumber(node.inX, -MAX_COORDINATE, MAX_COORDINATE);
+    const inY = finiteNumber(node.inY, -MAX_COORDINATE, MAX_COORDINATE);
+    if (inX !== undefined && inY !== undefined) {
+      clean.inX = inX;
+      clean.inY = inY;
+    }
+    const outX = finiteNumber(node.outX, -MAX_COORDINATE, MAX_COORDINATE);
+    const outY = finiteNumber(node.outY, -MAX_COORDINATE, MAX_COORDINATE);
+    if (outX !== undefined && outY !== undefined) {
+      clean.outX = outX;
+      clean.outY = outY;
+    }
+    nodes.push(clean);
+  }
+  return nodes.length >= minNodes ? nodes : undefined;
+}
+
+function sanitizePathHoles(raw: unknown): PathNode[][] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const holes: PathNode[][] = [];
+  let remaining = MAX_AGENT_PATH_NODES;
+  for (const item of raw.slice(0, 24)) {
+    if (remaining < 2) break;
+    const loop = sanitizePathNodes(item, 2, remaining);
+    if (!loop) continue;
+    holes.push(loop);
+    remaining -= loop.length;
+  }
+  return holes.length > 0 ? holes : undefined;
+}
+
+function sanitizeZoom(raw: unknown): number | undefined {
+  const value = finiteNumber(raw, 0.05, 1600);
+  if (value === undefined) return undefined;
+  // Accept either a factor (1.5 = 150%) or a percentage (150 = 150%).
+  const factor = value > 16 ? value / 100 : value;
+  return clamp(factor, 0.05, 16);
+}
+
 function sanitizeTarget(raw: unknown): AgentTarget | undefined {
   const record = asRecord(raw);
   if (!record) return undefined;
@@ -289,6 +359,31 @@ function sanitizePatch(raw: unknown): AgentPatch | null {
   if (width !== undefined) patch.width = width;
   const height = finiteNumber(record.height, 1, 100_000);
   if (height !== undefined) patch.height = height;
+
+  const x1 = finiteNumber(record.x1, -MAX_COORDINATE, MAX_COORDINATE);
+  if (x1 !== undefined) patch.x1 = x1;
+  const y1 = finiteNumber(record.y1, -MAX_COORDINATE, MAX_COORDINATE);
+  if (y1 !== undefined) patch.y1 = y1;
+  const x2 = finiteNumber(record.x2, -MAX_COORDINATE, MAX_COORDINATE);
+  if (x2 !== undefined) patch.x2 = x2;
+  const y2 = finiteNumber(record.y2, -MAX_COORDINATE, MAX_COORDINATE);
+  if (y2 !== undefined) patch.y2 = y2;
+
+  if (record.nodes !== undefined) {
+    const nodes = sanitizePathNodes(record.nodes);
+    if (nodes) patch.nodes = nodes;
+  }
+  if (record.holes !== undefined) {
+    const holes = sanitizePathHoles(record.holes);
+    if (holes) patch.holes = holes;
+  }
+  if (typeof record.closed === "boolean") patch.closed = record.closed;
+  if (
+    typeof record.mode === "string" &&
+    (TEXT_MODES as string[]).includes(record.mode)
+  ) {
+    patch.mode = record.mode as TextMode;
+  }
 
   const text = valueString(record.text, MAX_TEXT_LENGTH);
   if (text !== undefined) patch.text = text;
@@ -401,6 +496,62 @@ export function sanitizeAgentAction(raw: unknown): AgentAction | null {
     return action;
   }
 
+  if (type === "create-polygon" || type === "create-star") {
+    const action: AgentAction =
+      type === "create-polygon"
+        ? { type: "create-polygon" }
+        : { type: "create-star" };
+    const x = finiteNumber(record.x, -MAX_COORDINATE, MAX_COORDINATE);
+    const y = finiteNumber(record.y, -MAX_COORDINATE, MAX_COORDINATE);
+    const width = finiteNumber(record.width, 1, 100_000);
+    const height = finiteNumber(record.height, 1, 100_000);
+    const fill = parseColor(record.fill);
+    const stroke = parseColor(record.stroke);
+    const strokeWidth = finiteNumber(record.strokeWidth, 0, 1000);
+    const opacity = finiteNumber(record.opacity, 0, 1);
+    const name = trimmedString(record.name, 120);
+
+    if (x !== undefined) action.x = x;
+    if (y !== undefined) action.y = y;
+    if (width !== undefined) action.width = width;
+    if (height !== undefined) action.height = height;
+    if (fill && fill !== "transparent") action.fill = fill;
+    if (stroke) action.stroke = stroke;
+    if (strokeWidth !== undefined) action.strokeWidth = strokeWidth;
+    if (opacity !== undefined) action.opacity = opacity;
+    if (name) action.name = name;
+
+    if (action.type === "create-polygon") {
+      const sides = finiteNumber(record.sides, 3, 24);
+      if (sides !== undefined) action.sides = Math.round(sides);
+    } else {
+      const points = finiteNumber(record.points, 3, 24);
+      if (points !== undefined) action.points = Math.round(points);
+      const innerRatio = finiteNumber(record.innerRatio, 0.1, 0.9);
+      if (innerRatio !== undefined) action.innerRatio = innerRatio;
+    }
+    return action;
+  }
+
+  if (type === "create-path") {
+    const nodes = sanitizePathNodes(record.nodes);
+    if (!nodes) return null;
+    const action: AgentAction = { type: "create-path", nodes };
+    const closed = typeof record.closed === "boolean" ? record.closed : undefined;
+    if (closed !== undefined) action.closed = closed;
+    const fill = parseColor(record.fill);
+    const stroke = parseColor(record.stroke);
+    const strokeWidth = finiteNumber(record.strokeWidth, 0, 1000);
+    const opacity = finiteNumber(record.opacity, 0, 1);
+    const name = trimmedString(record.name, 120);
+    if (fill && fill !== "transparent") action.fill = fill;
+    if (stroke) action.stroke = stroke;
+    if (strokeWidth !== undefined) action.strokeWidth = strokeWidth;
+    if (opacity !== undefined) action.opacity = opacity;
+    if (name) action.name = name;
+    return action;
+  }
+
   if (type === "create-text") {
     const text = trimmedString(record.text, MAX_TEXT_LENGTH);
     if (!text) return null;
@@ -408,6 +559,12 @@ export function sanitizeAgentAction(raw: unknown): AgentAction | null {
     const x = finiteNumber(record.x, -MAX_COORDINATE, MAX_COORDINATE);
     const y = finiteNumber(record.y, -MAX_COORDINATE, MAX_COORDINATE);
     const width = finiteNumber(record.width, 24, 100_000);
+    if (
+      typeof record.mode === "string" &&
+      (TEXT_MODES as string[]).includes(record.mode)
+    ) {
+      action.mode = record.mode as TextMode;
+    }
     const fontSize = finiteNumber(record.fontSize, 4, 500);
     const fontWeight = finiteNumber(record.fontWeight, 100, 900);
     const lineHeight = finiteNumber(record.lineHeight, 0.5, 4);
@@ -524,6 +681,108 @@ export function sanitizeAgentAction(raw: unknown): AgentAction | null {
       IMAGE_DATA_URL.test(record.src)
     ) {
       action.src = record.src;
+    }
+    return action;
+  }
+
+  if (type === "create-bulk-codes") {
+    const kind =
+      typeof record.kind === "string" &&
+      (BULK_KINDS as readonly string[]).includes(record.kind)
+        ? (record.kind as "qr" | "barcode")
+        : null;
+    if (!kind) return null;
+    // Keep line breaks and CSV cells intact; only require visible content.
+    if (typeof record.data !== "string" || !record.data.trim()) return null;
+    const data = record.data.replace(/^\uFEFF/, "").slice(0, MAX_BULK_DATA_LENGTH);
+    if (!data.trim()) return null;
+    const action: AgentAction = { type: "create-bulk-codes", kind, data };
+    const template = trimmedString(record.template, MAX_BULK_TEMPLATE_LENGTH);
+    if (template) action.template = template;
+    if (typeof record.hasHeader === "boolean") {
+      action.hasHeader = record.hasHeader;
+    }
+    if (
+      typeof record.delimiter === "string" &&
+      (BULK_DELIMITERS as readonly string[]).includes(record.delimiter)
+    ) {
+      action.delimiter = record.delimiter as "," | "\t" | ";";
+    }
+    if (typeof record.autoGrid === "boolean") action.autoGrid = record.autoGrid;
+    const columns = finiteNumber(record.columns, 1, 50);
+    if (columns !== undefined) action.columns = Math.round(columns);
+    const rows = finiteNumber(record.rows, 1, 50);
+    if (rows !== undefined) action.rows = Math.round(rows);
+    const margin = finiteNumber(record.margin, 0, 1000);
+    if (margin !== undefined) action.margin = margin;
+    const gapX = finiteNumber(record.gapX, 0, 1000);
+    if (gapX !== undefined) action.gapX = gapX;
+    const gapY = finiteNumber(record.gapY, 0, 1000);
+    if (gapY !== undefined) action.gapY = gapY;
+    const page = finiteNumber(record.page, 1, 100);
+    if (page !== undefined) action.page = Math.round(page);
+    const width = finiteNumber(
+      record.width,
+      kind === "qr" ? 64 : 80,
+      4000,
+    );
+    if (width !== undefined) action.width = width;
+    const height = finiteNumber(
+      record.height,
+      kind === "qr" ? 64 : 48,
+      4000,
+    );
+    if (height !== undefined) action.height = height;
+    const fill = parseColor(record.fill);
+    if (fill && fill !== "transparent") action.fill = fill;
+    const background = parseColor(record.background);
+    if (background && background !== "transparent") {
+      action.background = background;
+    }
+    const quietZone = finiteNumber(record.quietZone, 0, 64);
+    if (quietZone !== undefined) action.quietZone = Math.round(quietZone);
+    if (isBarcodeFormat(record.format)) action.format = record.format;
+    if (typeof record.showText === "boolean") action.showText = record.showText;
+    const fontSize = finiteNumber(record.fontSize, 6, 96);
+    if (fontSize !== undefined) action.fontSize = fontSize;
+    if (isQrErrorCorrection(record.errorCorrection)) {
+      action.errorCorrection = record.errorCorrection;
+    }
+    if (isQrModuleShape(record.moduleShape)) {
+      action.moduleShape = record.moduleShape;
+    }
+    return action;
+  }
+
+  if (type === "trace-image") {
+    const action: AgentAction = { type: "trace-image" };
+    const target = sanitizeTarget(record.target);
+    if (target) action.target = target;
+    if (
+      typeof record.mode === "string" &&
+      (TRACE_MODES as readonly string[]).includes(record.mode)
+    ) {
+      action.mode = record.mode as (typeof TRACE_MODES)[number];
+    }
+    const colors = finiteNumber(record.colors, 2, 24);
+    if (colors !== undefined) action.colors = Math.round(colors);
+    if (
+      typeof record.detail === "string" &&
+      (TRACE_DETAILS as readonly string[]).includes(record.detail)
+    ) {
+      action.detail = record.detail as (typeof TRACE_DETAILS)[number];
+    }
+    if (
+      typeof record.smoothing === "string" &&
+      (TRACE_SMOOTHINGS as readonly string[]).includes(record.smoothing)
+    ) {
+      action.smoothing = record.smoothing as (typeof TRACE_SMOOTHINGS)[number];
+    }
+    if (typeof record.removeBackground === "boolean") {
+      action.removeBackground = record.removeBackground;
+    }
+    if (typeof record.hideOriginal === "boolean") {
+      action.hideOriginal = record.hideOriginal;
     }
     return action;
   }
@@ -648,12 +907,120 @@ export function sanitizeAgentAction(raw: unknown): AgentAction | null {
 
   if (type === "rename-page") {
     const name = trimmedString(record.name, 80);
-    return name ? { type: "rename-page", name } : null;
+    if (!name) return null;
+    const page = finiteNumber(record.page, 1, 100);
+    return {
+      type: "rename-page",
+      name,
+      ...(page !== undefined ? { page: Math.round(page) } : {}),
+    };
   }
 
   if (type === "add-page") return { type: "add-page" };
-  if (type === "duplicate-page") return { type: "duplicate-page" };
-  if (type === "delete-page") return { type: "delete-page" };
+  if (type === "duplicate-page") {
+    const page = finiteNumber(record.page, 1, 100);
+    return {
+      type: "duplicate-page",
+      ...(page !== undefined ? { page: Math.round(page) } : {}),
+    };
+  }
+  if (type === "delete-page") {
+    const page = finiteNumber(record.page, 1, 100);
+    return {
+      type: "delete-page",
+      ...(page !== undefined ? { page: Math.round(page) } : {}),
+    };
+  }
+
+  if (type === "move-page") {
+    const direction =
+      record.direction === "up" || record.direction === "earlier"
+        ? "up"
+        : record.direction === "down" || record.direction === "later"
+          ? "down"
+          : null;
+    if (!direction) return null;
+    const page = finiteNumber(record.page, 1, 100);
+    const steps = finiteNumber(record.steps, 1, 99);
+    return {
+      type: "move-page",
+      direction,
+      ...(page !== undefined ? { page: Math.round(page) } : {}),
+      ...(steps !== undefined ? { steps: Math.round(steps) } : {}),
+    };
+  }
+
+  if (type === "viewport") {
+    if (
+      record.mode !== "fit" &&
+      record.mode !== "actual" &&
+      record.mode !== "zoom-in" &&
+      record.mode !== "zoom-out" &&
+      record.mode !== "zoom"
+    ) {
+      return null;
+    }
+    if (record.mode === "zoom") {
+      const zoom = sanitizeZoom(record.zoom);
+      if (zoom === undefined) return null;
+      return { type: "viewport", mode: "zoom", zoom };
+    }
+    return { type: "viewport", mode: record.mode };
+  }
+
+  if (type === "pan-viewport") {
+    const dx = finiteNumber(record.dx, -MAX_COORDINATE, MAX_COORDINATE);
+    const dy = finiteNumber(record.dy, -MAX_COORDINATE, MAX_COORDINATE);
+    if (dx === undefined && dy === undefined) return null;
+    return {
+      type: "pan-viewport",
+      ...(dx !== undefined ? { dx } : {}),
+      ...(dy !== undefined ? { dy } : {}),
+    };
+  }
+
+  if (type === "select-all") return { type: "select-all" };
+  if (type === "deselect") return { type: "deselect" };
+
+  if (type === "copy-selection") {
+    const target = sanitizeTarget(record.target);
+    return {
+      type: "copy-selection",
+      ...(target ? { target } : {}),
+    };
+  }
+
+  if (type === "cut-selection") {
+    const target = sanitizeTarget(record.target);
+    return {
+      type: "cut-selection",
+      ...(target ? { target } : {}),
+    };
+  }
+
+  if (type === "paste-clipboard") return { type: "paste-clipboard" };
+
+  if (type === "set-preferences") {
+    const action: Extract<AgentAction, { type: "set-preferences" }> = {
+      type: "set-preferences",
+    };
+    if (typeof record.snapping === "boolean") action.snapping = record.snapping;
+    if (
+      typeof record.theme === "string" &&
+      (CANVAS_THEMES as string[]).includes(record.theme)
+    ) {
+      action.theme = record.theme as CanvasTheme;
+    }
+    if (isUnit(record.unit)) action.unit = record.unit;
+    if (
+      action.snapping === undefined &&
+      action.theme === undefined &&
+      action.unit === undefined
+    ) {
+      return null;
+    }
+    return action;
+  }
 
   if (type === "select-page") {
     const page = finiteNumber(record.page, 1, 100);
@@ -751,6 +1118,12 @@ function defaultTaskTitle(action: AgentAction): string {
       return "Add ellipse";
     case "create-line":
       return "Add line";
+    case "create-polygon":
+      return "Add polygon";
+    case "create-star":
+      return "Add star";
+    case "create-path":
+      return "Add path";
     case "create-text":
       return "Add text layer";
     case "create-qr":
@@ -759,6 +1132,10 @@ function defaultTaskTitle(action: AgentAction): string {
       return "Add barcode";
     case "create-image":
       return "Add AI image";
+    case "create-bulk-codes":
+      return "Add bulk codes";
+    case "trace-image":
+      return "Trace image";
     case "update-target":
       return "Update layers";
     case "delete-target":
@@ -791,7 +1168,24 @@ function defaultTaskTitle(action: AgentAction): string {
       return "Delete page";
     case "rename-page":
       return "Rename page";
+    case "move-page":
+      return "Move page";
     case "select-page":
       return "Switch page";
+    case "viewport":
+    case "pan-viewport":
+      return "Viewport";
+    case "select-all":
+      return "Select all";
+    case "deselect":
+      return "Clear selection";
+    case "copy-selection":
+      return "Copy layers";
+    case "cut-selection":
+      return "Cut layers";
+    case "paste-clipboard":
+      return "Paste layers";
+    case "set-preferences":
+      return "Update workspace";
   }
 }

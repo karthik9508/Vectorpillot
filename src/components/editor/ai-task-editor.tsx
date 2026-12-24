@@ -83,6 +83,66 @@ const REORDER_OPTIONS: SelectOption[] = [
   { value: "back", label: "Send to back" },
 ];
 
+const TEXT_MODE_OPTIONS: SelectOption[] = [
+  { value: "paragraph", label: "Paragraph (wraps)" },
+  { value: "artistic", label: "Artistic (single line)" },
+];
+
+const BULK_KIND_OPTIONS: SelectOption[] = [
+  { value: "qr", label: "QR codes" },
+  { value: "barcode", label: "Barcodes" },
+];
+
+const BULK_DELIMITER_OPTIONS: SelectOption[] = [
+  { value: ",", label: "Comma" },
+  { value: "\t", label: "Tab" },
+  { value: ";", label: "Semicolon" },
+];
+
+const TRACE_MODE_OPTIONS: SelectOption[] = [
+  { value: "color", label: "Color" },
+  { value: "silhouette", label: "Silhouette" },
+];
+
+const TRACE_DETAIL_OPTIONS: SelectOption[] = [
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+  { value: "ultra", label: "Ultra" },
+];
+
+const TRACE_SMOOTHING_OPTIONS: SelectOption[] = [
+  { value: "sharp", label: "Sharp" },
+  { value: "balanced", label: "Balanced" },
+  { value: "smooth", label: "Smooth" },
+];
+
+const PAGE_DIRECTION_OPTIONS: SelectOption[] = [
+  { value: "up", label: "Earlier" },
+  { value: "down", label: "Later" },
+];
+
+const VIEWPORT_MODE_OPTIONS: SelectOption[] = [
+  { value: "fit", label: "Fit page" },
+  { value: "actual", label: "Actual size (100%)" },
+  { value: "zoom-in", label: "Zoom in" },
+  { value: "zoom-out", label: "Zoom out" },
+  { value: "zoom", label: "Set zoom" },
+];
+
+const THEME_OPTIONS: SelectOption[] = [
+  { value: "dark", label: "Dark" },
+  { value: "grey", label: "Grey" },
+  { value: "light", label: "Light" },
+];
+
+const UNIT_OPTIONS: SelectOption[] = [
+  { value: "px", label: "Pixels" },
+  { value: "mm", label: "Millimetres" },
+  { value: "cm", label: "Centimetres" },
+  { value: "in", label: "Inches" },
+];
+
 function num(
   key: string,
   label: string,
@@ -127,6 +187,12 @@ const COMMON_PATCH_FIELDS: Record<string, FieldDef> = {
   opacity: num("opacity", "Opacity", { min: 0, max: 1, step: 0.05 }),
   visible: { key: "visible", label: "Visible", kind: "checkbox" },
   radius: num("radius", "Corner radius", { min: 0, step: 1 }),
+  x1: num("x1", "Start X", { step: 1 }),
+  y1: num("y1", "Start Y", { step: 1 }),
+  x2: num("x2", "End X", { step: 1 }),
+  y2: num("y2", "End Y", { step: 1 }),
+  closed: { key: "closed", label: "Closed path", kind: "checkbox" },
+  mode: select("mode", "Text mode", TEXT_MODE_OPTIONS),
   text: {
     key: "text",
     label: "Text",
@@ -169,6 +235,12 @@ const PATCH_FIELD_ORDER: string[] = [
   "width",
   "height",
   "radius",
+  "x1",
+  "y1",
+  "x2",
+  "y2",
+  "closed",
+  "mode",
   "fill",
   "stroke",
   "strokeWidth",
@@ -229,6 +301,46 @@ function fieldsForAction(action: AgentAction): FieldDef[] {
         color("stroke", "Stroke"),
         num("strokeWidth", "Stroke width", { min: 0, step: 1 }),
       ];
+    case "create-polygon":
+      return [
+        text("name", "Layer name", { placeholder: "Optional" }),
+        num("x", "X (px)", { step: 1 }),
+        num("y", "Y (px)", { step: 1 }),
+        num("width", "Width (px)", { min: 1, step: 1 }),
+        num("height", "Height (px)", { min: 1, step: 1 }),
+        num("sides", "Sides", { min: 3, max: 24, step: 1 }),
+        color("fill", "Fill"),
+        color("stroke", "Stroke"),
+        num("strokeWidth", "Stroke width", { min: 0, step: 1 }),
+        num("opacity", "Opacity", { min: 0, max: 1, step: 0.05 }),
+      ];
+    case "create-star":
+      return [
+        text("name", "Layer name", { placeholder: "Optional" }),
+        num("x", "X (px)", { step: 1 }),
+        num("y", "Y (px)", { step: 1 }),
+        num("width", "Width (px)", { min: 1, step: 1 }),
+        num("height", "Height (px)", { min: 1, step: 1 }),
+        num("points", "Points", { min: 3, max: 24, step: 1 }),
+        num("innerRatio", "Inner radius ratio", {
+          min: 0.1,
+          max: 0.9,
+          step: 0.05,
+        }),
+        color("fill", "Fill"),
+        color("stroke", "Stroke"),
+        num("strokeWidth", "Stroke width", { min: 0, step: 1 }),
+        num("opacity", "Opacity", { min: 0, max: 1, step: 0.05 }),
+      ];
+    case "create-path":
+      return [
+        text("name", "Layer name", { placeholder: "Optional" }),
+        { key: "closed", label: "Closed path", kind: "checkbox" },
+        color("fill", "Fill"),
+        color("stroke", "Stroke"),
+        num("strokeWidth", "Stroke width", { min: 0, step: 1 }),
+        num("opacity", "Opacity", { min: 0, max: 1, step: 0.05 }),
+      ];
     case "create-text":
       return [
         {
@@ -242,6 +354,7 @@ function fieldsForAction(action: AgentAction): FieldDef[] {
         num("x", "X (px)", { step: 1 }),
         num("y", "Y (px)", { step: 1 }),
         num("width", "Wrap width (px)", { min: 24, step: 1 }),
+        select("mode", "Text mode", TEXT_MODE_OPTIONS),
         font("fontFamily", "Font"),
         num("fontSize", "Font size", { min: 4, max: 500, step: 1 }),
         num("fontWeight", "Font weight", {
@@ -308,6 +421,50 @@ function fieldsForAction(action: AgentAction): FieldDef[] {
         num("height", "Height (px)", { min: 1, step: 1 }),
         num("opacity", "Opacity", { min: 0, max: 1, step: 0.05 }),
       ];
+    case "create-bulk-codes":
+      return [
+        select("kind", "Code type", BULK_KIND_OPTIONS),
+        {
+          key: "data",
+          label: "Data (CSV/TSV)",
+          kind: "textarea",
+          wide: true,
+          placeholder: "One row per code",
+        },
+        text("template", "Template", { placeholder: "{{1}}" }),
+        select("delimiter", "Delimiter", BULK_DELIMITER_OPTIONS),
+        { key: "hasHeader", label: "First row is a header", kind: "checkbox" },
+        { key: "autoGrid", label: "Auto-fit grid", kind: "checkbox" },
+        num("columns", "Columns", { min: 1, max: 50, step: 1 }),
+        num("rows", "Rows", { min: 1, max: 50, step: 1 }),
+        num("margin", "Margin (px)", { min: 0, step: 1 }),
+        num("gapX", "Horizontal gap (px)", { min: 0, step: 1 }),
+        num("gapY", "Vertical gap (px)", { min: 0, step: 1 }),
+        num("page", "Page number", { min: 1, max: 100, step: 1 }),
+        num("width", "Code width (px)", { min: 48, step: 1 }),
+        num("height", "Code height (px)", { min: 48, step: 1 }),
+        color("fill", "Foreground"),
+        color("background", "Background"),
+        num("quietZone", "Quiet zone", { min: 0, max: 64, step: 1 }),
+        select("format", "Barcode format", BARCODE_OPTIONS),
+        { key: "showText", label: "Show text below", kind: "checkbox" },
+        num("fontSize", "Font size", { min: 6, max: 96, step: 1 }),
+        select("errorCorrection", "Error correction", QR_LEVEL_OPTIONS),
+        select("moduleShape", "Module shape", QR_SHAPE_OPTIONS),
+      ];
+    case "trace-image":
+      return [
+        select("mode", "Trace mode", TRACE_MODE_OPTIONS),
+        num("colors", "Colors", { min: 2, max: 24, step: 1 }),
+        select("detail", "Detail", TRACE_DETAIL_OPTIONS),
+        select("smoothing", "Smoothing", TRACE_SMOOTHING_OPTIONS),
+        {
+          key: "removeBackground",
+          label: "Remove solid background",
+          kind: "checkbox",
+        },
+        { key: "hideOriginal", label: "Hide original image", kind: "checkbox" },
+      ];
     case "update-target": {
       const patch = action.patch as Record<string, unknown>;
       return PATCH_FIELD_ORDER.filter((key) => key in patch).map((key) => ({
@@ -343,17 +500,49 @@ function fieldsForAction(action: AgentAction): FieldDef[] {
     case "reorder-target":
       return [select("position", "Stacking order", REORDER_OPTIONS)];
     case "rename-document":
-    case "rename-page":
       return [text("name", "Name", { placeholder: "New name" })];
-    case "select-page":
-      return [num("page", "Page number", { min: 1, max: 100, step: 1 })];
-    case "add-page":
+    case "rename-page":
+      return [
+        text("name", "Name", { placeholder: "New name" }),
+        num("page", "Page number", { min: 1, max: 100, step: 1 }),
+      ];
     case "duplicate-page":
     case "delete-page":
+      return [num("page", "Page number", { min: 1, max: 100, step: 1 })];
+    case "move-page":
+      return [
+        num("page", "Page number", { min: 1, max: 100, step: 1 }),
+        select("direction", "Direction", PAGE_DIRECTION_OPTIONS),
+        num("steps", "Steps", { min: 1, max: 99, step: 1 }),
+      ];
+    case "select-page":
+      return [num("page", "Page number", { min: 1, max: 100, step: 1 })];
+    case "viewport":
+      return [
+        select("mode", "Viewport action", VIEWPORT_MODE_OPTIONS),
+        num("zoom", "Zoom factor", { min: 0.05, max: 16, step: 0.05 }),
+      ];
+    case "pan-viewport":
+      return [
+        num("dx", "Pan X by", { step: 1 }),
+        num("dy", "Pan Y by", { step: 1 }),
+      ];
+    case "set-preferences":
+      return [
+        { key: "snapping", label: "Snapping", kind: "checkbox" },
+        select("theme", "Canvas theme", THEME_OPTIONS),
+        select("unit", "Size unit", UNIT_OPTIONS),
+      ];
+    case "add-page":
     case "delete-target":
     case "group":
     case "ungroup":
     case "select":
+    case "select-all":
+    case "deselect":
+    case "copy-selection":
+    case "cut-selection":
+    case "paste-clipboard":
       return [];
   }
 }
@@ -433,8 +622,35 @@ export function describeTaskAction(action: AgentAction): string {
       }
       return parts.join(" · ");
     }
+    case "create-polygon":
+    case "create-star": {
+      const parts: string[] = [];
+      if (action.type === "create-polygon" && action.sides !== undefined) {
+        parts.push(`${action.sides} sides`);
+      }
+      if (action.type === "create-star" && action.points !== undefined) {
+        parts.push(`${action.points} points`);
+      }
+      if (action.width !== undefined || action.height !== undefined) {
+        parts.push(
+          `${action.width !== undefined ? shortNumber(action.width) : "auto"} × ${
+            action.height !== undefined ? shortNumber(action.height) : "auto"
+          } px`,
+        );
+      }
+      if (action.fill) parts.push(action.fill);
+      return parts.join(" · ");
+    }
+    case "create-path": {
+      const parts = [`${action.nodes.length} nodes`];
+      if (action.closed) parts.push("closed");
+      if (action.fill) parts.push(action.fill);
+      if (action.stroke) parts.push(action.stroke);
+      return parts.join(" · ");
+    }
     case "create-text": {
       const parts = [`“${truncate(action.text)}”`];
+      if (action.mode) parts.push(action.mode);
       if (action.fontSize !== undefined) {
         parts.push(`${shortNumber(action.fontSize)} px`);
       }
@@ -475,6 +691,23 @@ export function describeTaskAction(action: AgentAction): string {
       }
       return parts.join(" · ");
     }
+    case "create-bulk-codes": {
+      const parts = [
+        action.kind === "qr" ? "QR codes" : "barcodes",
+        `${action.data.split(/\r?\n/).filter((line) => line.trim()).length} rows`,
+      ];
+      if (action.template) parts.push(`template ${action.template}`);
+      if (action.page !== undefined) parts.push(`page ${action.page}`);
+      return parts.join(" · ");
+    }
+    case "trace-image": {
+      const parts: string[] = [action.mode ?? "color"];
+      if (action.colors !== undefined) parts.push(`${action.colors} colors`);
+      if (action.detail) parts.push(`${action.detail} detail`);
+      if (action.smoothing) parts.push(`${action.smoothing} smoothing`);
+      if (action.hideOriginal) parts.push("hide original");
+      return parts.join(" · ");
+    }
     case "update-target": {
       const keys = Object.keys(action.patch);
       return keys.length > 0 ? `Updates: ${keys.join(", ")}` : "";
@@ -508,16 +741,54 @@ export function describeTaskAction(action: AgentAction): string {
       return labels[action.position];
     }
     case "rename-document":
-    case "rename-page":
       return `“${truncate(action.name)}”`;
+    case "rename-page":
+      return `Page ${action.page ?? "current"} → “${truncate(action.name)}”`;
     case "select-page":
       return `Page ${action.page}`;
     case "add-page":
       return "Add blank page after current";
     case "duplicate-page":
-      return "Duplicate current page";
+      return action.page !== undefined
+        ? `Duplicate page ${action.page}`
+        : "Duplicate current page";
     case "delete-page":
-      return "Delete current page";
+      return action.page !== undefined
+        ? `Delete page ${action.page}`
+        : "Delete current page";
+    case "move-page":
+      return `Page ${action.page ?? "current"} ${
+        action.direction === "up" ? "earlier" : "later"
+      }${action.steps && action.steps > 1 ? ` by ${action.steps}` : ""}`;
+    case "viewport":
+      return action.mode === "zoom"
+        ? `Zoom to ${Math.round((action.zoom ?? 1) * 100)}%`
+        : action.mode;
+    case "pan-viewport": {
+      const parts: string[] = [];
+      if (action.dx !== undefined) parts.push(`dx ${shortNumber(action.dx)}`);
+      if (action.dy !== undefined) parts.push(`dy ${shortNumber(action.dy)}`);
+      return parts.join(" · ");
+    }
+    case "select-all":
+      return "Select every layer on the page";
+    case "deselect":
+      return "Clear selection";
+    case "copy-selection":
+      return "Copy to clipboard";
+    case "cut-selection":
+      return "Cut to clipboard";
+    case "paste-clipboard":
+      return "Paste from clipboard";
+    case "set-preferences": {
+      const parts: string[] = [];
+      if (action.snapping !== undefined) {
+        parts.push(`snapping ${action.snapping ? "on" : "off"}`);
+      }
+      if (action.theme) parts.push(`${action.theme} theme`);
+      if (action.unit) parts.push(`${action.unit} units`);
+      return parts.join(" · ");
+    }
     case "delete-target":
     case "group":
     case "ungroup":
