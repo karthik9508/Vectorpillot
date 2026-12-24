@@ -96,6 +96,7 @@ const MAX_IMAGE_DATA_URL = 32 * 1024 * 1024;
 
 /** Freehand strokes are simplified before saving, but still have a cap. */
 const MAX_PATH_NODES = 4000;
+const MAX_PATH_HOLES = 512;
 const MAX_COORDINATE = 1_000_000;
 const MAX_TEXT_LENGTH = 20_000;
 
@@ -150,12 +151,15 @@ function coordinate(value: unknown): number | null {
   return clamp(value, -MAX_COORDINATE, MAX_COORDINATE);
 }
 
-function sanitizePathNodes(value: unknown): PathNode[] | null {
+function sanitizePathNodes(
+  value: unknown,
+  maxNodes = MAX_PATH_NODES,
+): PathNode[] | null {
   if (!Array.isArray(value)) return null;
 
   const nodes: PathNode[] = [];
 
-  for (const item of value.slice(0, MAX_PATH_NODES)) {
+  for (const item of value.slice(0, Math.max(0, maxNodes))) {
     const node = asRecord(item);
     if (!node) continue;
 
@@ -268,10 +272,23 @@ export function sanitizeShape(
     const nodes = sanitizePathNodes(source.nodes);
     if (!nodes || nodes.length < 2) return null;
 
+    let remainingNodes = Math.max(0, MAX_PATH_NODES - nodes.length);
+    const holes: PathNode[][] = [];
+    if (Array.isArray(source.holes)) {
+      for (const item of source.holes.slice(0, MAX_PATH_HOLES)) {
+        if (remainingNodes < 3) break;
+        const hole = sanitizePathNodes(item, remainingNodes);
+        if (!hole || hole.length < 3) continue;
+        holes.push(hole);
+        remainingNodes -= hole.length;
+      }
+    }
+
     return {
       ...base,
       type,
       nodes,
+      ...(holes.length > 0 ? { holes } : {}),
       closed: source.closed === true,
     };
   }

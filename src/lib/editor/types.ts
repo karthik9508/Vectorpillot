@@ -155,6 +155,11 @@ export type PathShape = BaseShape & {
   type: "path";
   nodes: PathNode[];
   closed: boolean;
+  /**
+   * Optional inner contour loops (cut-outs) rendered with the even-odd fill
+   * rule alongside `nodes`. Used by traced images with transparent holes.
+   */
+  holes?: PathNode[][];
 };
 
 export type ImageShape = BaseShape & {
@@ -256,6 +261,7 @@ export type ShapePatch = Partial<{
   x2: number;
   y2: number;
   nodes: PathNode[];
+  holes?: PathNode[][];
   closed: boolean;
   mode: TextMode;
   text: string;

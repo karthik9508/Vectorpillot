@@ -49,11 +49,13 @@ Postgres with row-level security.
   available for custom values
 - **Image tracing**: select an Image layer and use the inspector's *Image trace*
   panel to convert it into editable vector paths. Choose **Color** mode (up to
-  8 quantised palette colours) or **Silhouette** mode (one dominant foreground
-  colour, respecting transparent backgrounds), pick a detail level, and
-  optionally hide the original image. The traced paths are grouped, selected,
-  placed over the image and undo as one step; everything runs in the browser
-  with no upload.
+  16 quantised palette colours, with optional solid-background removal) or
+  **Silhouette** mode (one dominant foreground colour, respecting transparent
+  backgrounds), pick a detail level (Low, Medium, High, Ultra), tune smoothing
+  (Sharp, Balanced, Smooth), and optionally hide the original image. Outlines
+  are fitted as closed cubic Bézier paths with transparent holes preserved via
+  even-odd fill. The traced paths are grouped, selected, placed over the image
+  and undo as one step; everything runs in the browser with no upload.
 - Layer list with visibility toggles and nested group rows; rename layers from
   the properties panel
 - Undo / redo history (60 steps) for canvas edits
@@ -733,13 +735,19 @@ scripts/
   the same layout math and inserts real editable layers using the standard
   factories.
 - Image tracing runs entirely client-side: `src/lib/editor/trace.ts` draws the
-  image to a downscaled canvas, quantises opaque pixels with median-cut (or
-  builds a foreground silhouette), labels connected colour regions, traces
-  their pixel-edge contours, simplifies them with Ramer–Douglas–Peucker and
-  returns closed `PathShape` nodes in workspace coordinates. The inspector's
-  `image-trace-panel.tsx` inserts the paths as one grouped undo batch and can
-  hide the source image. Tracing adds ordinary editable path layers, so
-  exports and saved documents need no special handling.
+  image to a detail-scaled canvas, applies an edge-preserving bilateral filter,
+  optionally removes a solid border-connected background, builds/refines the
+  palette with weighted median-cut plus perceptual k-means (or a foreground
+  silhouette), despeckles and absorbs tiny regions into their neighbours,
+  extracts sub-pixel iso-contours with a blurred mask and marching squares, and
+  fits corner-aware cubic Bézier curves after closed Ramer–Douglas–Peucker
+  simplification. Each traced layer is an ordinary closed `PathShape` in
+  workspace coordinates, optionally carrying `holes` inner loops rendered with
+  the even-odd fill rule in the canvas, SVG and PDF exports (and persisted by
+  document sanitization). The inspector's `image-trace-panel.tsx` inserts the
+  paths as one grouped undo batch and can hide the source image. Tracing adds
+  ordinary editable path layers, so exports and saved documents need no special
+  handling.
 - The AI agent shares one constrained plan format between the offline planner
   and the optional model route (`src/lib/ai/types.ts`). Model output is never
   trusted directly: it is parsed into a plan, sanitized action by action, and

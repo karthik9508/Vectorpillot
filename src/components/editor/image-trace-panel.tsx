@@ -3,7 +3,12 @@
 import { useState } from "react";
 import { Loader2, PenTool } from "lucide-react";
 import { createPathShape } from "@/lib/editor/factories";
-import { traceImageShape } from "@/lib/editor/trace";
+import {
+  traceImageShape,
+  type TraceDetail,
+  type TraceMode,
+  type TraceSmoothing,
+} from "@/lib/editor/trace";
 import type { ImageShape } from "@/lib/editor/types";
 import { useEditorStore } from "@/lib/editor/store";
 import { useToastStore } from "@/lib/ui/toast";
@@ -12,20 +17,34 @@ type ImageTracePanelProps = {
   shape: ImageShape;
 };
 
-const TRACE_COLOR_OPTIONS = [2, 3, 4, 5, 6, 8];
-const TRACE_DETAIL_OPTIONS = [
+const TRACE_COLOR_OPTIONS = [2, 3, 4, 5, 6, 8, 10, 12, 16];
+const TRACE_DETAIL_OPTIONS: ReadonlyArray<{
+  value: TraceDetail;
+  label: string;
+}> = [
   { value: "low", label: "Low" },
   { value: "medium", label: "Medium" },
   { value: "high", label: "High" },
-] as const;
+  { value: "ultra", label: "Ultra" },
+];
+const TRACE_SMOOTHING_OPTIONS: ReadonlyArray<{
+  value: TraceSmoothing;
+  label: string;
+}> = [
+  { value: "sharp", label: "Sharp" },
+  { value: "balanced", label: "Balanced" },
+  { value: "smooth", label: "Smooth" },
+];
 
 const SELECT_CLASS =
   "rounded-lg border border-white/10 bg-[#0e1014] px-2 py-1 text-[11px] font-medium text-zinc-200 outline-none transition-colors hover:border-white/20 focus:border-[#ff6b57]/60";
 
 export function ImageTracePanel({ shape }: ImageTracePanelProps) {
-  const [mode, setMode] = useState<"color" | "silhouette">("color");
-  const [colors, setColors] = useState(4);
-  const [detail, setDetail] = useState<"low" | "medium" | "high">("medium");
+  const [mode, setMode] = useState<TraceMode>("color");
+  const [colors, setColors] = useState(8);
+  const [detail, setDetail] = useState<TraceDetail>("high");
+  const [smoothing, setSmoothing] = useState<TraceSmoothing>("balanced");
+  const [removeBackground, setRemoveBackground] = useState(false);
   const [hideOriginal, setHideOriginal] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +56,13 @@ export function ImageTracePanel({ shape }: ImageTracePanelProps) {
     setError(null);
     setSummary(null);
     try {
-      const result = await traceImageShape(shape, { mode, colors, detail });
+      const result = await traceImageShape(shape, {
+        mode,
+        colors,
+        detail,
+        smoothing,
+        removeBackground: mode === "color" && removeBackground,
+      });
       if (result.paths.length === 0) {
         setError(
           "No vector paths could be traced from this image. Try another mode or detail level.",
@@ -50,7 +75,12 @@ export function ImageTracePanel({ shape }: ImageTracePanelProps) {
           path.nodes,
           true,
           `${shape.name} ${mode === "silhouette" ? "silhouette" : "trace"} ${index + 1}`,
-          { fill: path.color, stroke: "transparent", strokeWidth: 0 },
+          {
+            fill: path.color,
+            stroke: "transparent",
+            strokeWidth: 0,
+            holes: path.holes,
+          },
         ),
       );
 
@@ -89,8 +119,8 @@ export function ImageTracePanel({ shape }: ImageTracePanelProps) {
   return (
     <div className="space-y-3">
       <p className="text-[11px] leading-relaxed text-zinc-500">
-        Convert this bitmap into editable vector paths placed over the image.
-        The original layer is kept unless you hide it below.
+        Convert this bitmap into smooth, editable vector Bézier paths placed
+        over the image. The original layer is kept unless you hide it below.
       </p>
 
       <div>
@@ -152,7 +182,7 @@ export function ImageTracePanel({ shape }: ImageTracePanelProps) {
             value={detail}
             disabled={loading}
             onChange={(event) =>
-              setDetail(event.target.value as "low" | "medium" | "high")
+              setDetail(event.target.value as TraceDetail)
             }
             aria-label="Trace detail"
             className={`${SELECT_CLASS} w-full cursor-pointer`}
@@ -164,12 +194,45 @@ export function ImageTracePanel({ shape }: ImageTracePanelProps) {
             ))}
           </select>
         </label>
+        <label className="col-span-2 space-y-1">
+          <span className="block text-[10px] text-zinc-500">Smoothing</span>
+          <select
+            value={smoothing}
+            disabled={loading}
+            onChange={(event) =>
+              setSmoothing(event.target.value as TraceSmoothing)
+            }
+            aria-label="Trace smoothing"
+            className={`${SELECT_CLASS} w-full cursor-pointer`}
+          >
+            {TRACE_SMOOTHING_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
+
+      {mode === "color" && (
+        <label className="flex items-center gap-2 text-[11px] text-zinc-400">
+          <input
+            type="checkbox"
+            checked={removeBackground}
+            disabled={loading}
+            onChange={(event) => setRemoveBackground(event.target.checked)}
+            aria-label="Remove solid background before tracing"
+            className="size-3.5 accent-[#ff6b57]"
+          />
+          Ignore solid background
+        </label>
+      )}
 
       {mode === "silhouette" && (
         <p className="text-[10px] leading-relaxed text-zinc-500">
           Traces the subject as a single-colour silhouette using its dominant
-          foreground colour. Transparent backgrounds are respected.
+          foreground colour. Transparent backgrounds and solid image borders are
+          detected automatically.
         </p>
       )}
 

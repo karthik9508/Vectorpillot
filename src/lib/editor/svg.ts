@@ -87,9 +87,12 @@ function shapeToSvg(shape: Shape): string {
   }
 
   if (shape.type === "path") {
+    const hasHoles = shape.holes && shape.holes.length > 0;
     return `<path d="${escapeXml(
-      buildPathD(shape.nodes, shape.closed),
-    )}" ${common} stroke-linecap="round" stroke-linejoin="round"${opacity} />`;
+      buildPathD(shape.nodes, shape.closed, shape.holes),
+    )}" ${common}${
+      hasHoles ? ' fill-rule="evenodd"' : ""
+    } stroke-linecap="round" stroke-linejoin="round"${opacity} />`;
   }
 
   return `<line x1="${format(shape.x1)}" y1="${format(shape.y1)}" x2="${format(

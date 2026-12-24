@@ -270,16 +270,15 @@ function linePath(shape: Extract<Shape, { type: "line" }>, artboard: Artboard) {
   ].join("\n");
 }
 
-function pathPath(
-  shape: Extract<Shape, { type: "path" }>,
-  artboard: Artboard,
-): string {
-  if (shape.nodes.length === 0) return "";
-
-  const px = (value: number) => num(value * PT_PER_PX);
-  const py = (value: number) => num((artboard.height - value) * PT_PER_PX);
+function pdfLoop(
+  nodes: PathNode[],
+  closed: boolean,
+  px: (value: number) => string,
+  py: (value: number) => string,
+): string[] {
+  if (nodes.length === 0) return [];
   const commands: string[] = [
-    `${px(shape.nodes[0].x)} ${py(shape.nodes[0].y)} m`,
+    `${px(nodes[0].x)} ${py(nodes[0].y)} m`,
   ];
 
   const segmentTo = (from: PathNode, to: PathNode) => {
@@ -304,13 +303,32 @@ function pathPath(
     );
   };
 
-  for (let index = 1; index < shape.nodes.length; index += 1) {
-    segmentTo(shape.nodes[index - 1], shape.nodes[index]);
+  for (let index = 1; index < nodes.length; index += 1) {
+    segmentTo(nodes[index - 1], nodes[index]);
   }
 
-  if (shape.closed && shape.nodes.length > 1) {
-    segmentTo(shape.nodes[shape.nodes.length - 1], shape.nodes[0]);
+  if (closed && nodes.length > 1) {
+    segmentTo(nodes[nodes.length - 1], nodes[0]);
     commands.push("h");
+  }
+
+  return commands;
+}
+
+function pathPath(
+  shape: Extract<Shape, { type: "path" }>,
+  artboard: Artboard,
+): string {
+  if (shape.nodes.length === 0) return "";
+
+  const px = (value: number) => num(value * PT_PER_PX);
+  const py = (value: number) => num((artboard.height - value) * PT_PER_PX);
+  const commands = pdfLoop(shape.nodes, shape.closed, px, py);
+  if (shape.holes && shape.holes.length > 0) {
+    for (const hole of shape.holes) {
+      if (hole.length < 2) continue;
+      commands.push(...pdfLoop(hole, true, px, py));
+    }
   }
 
   return commands.join("\n");
@@ -349,8 +367,10 @@ function shapeContent(
 
   operators.push(shapePath(shape, artboard));
 
-  if (paint.fill && paint.stroke) operators.push("B");
-  else if (paint.fill) operators.push("f");
+  const evenOdd =
+    shape.type === "path" && shape.holes !== undefined && shape.holes.length > 0;
+  if (paint.fill && paint.stroke) operators.push(evenOdd ? "B*" : "B");
+  else if (paint.fill) operators.push(evenOdd ? "f*" : "f");
   else operators.push("S");
 
   operators.push("Q");

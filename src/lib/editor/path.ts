@@ -42,21 +42,39 @@ function segment(from: PathNode, to: PathNode, commands: string[]) {
   );
 }
 
-/** Builds SVG path data (`d`) for a path shape. */
-export function buildPathD(nodes: PathNode[], closed: boolean): string {
-  if (nodes.length === 0) return "";
-
-  const commands: string[] = [
-    `M ${format(nodes[0].x)} ${format(nodes[0].y)}`,
-  ];
-
+function appendLoop(
+  nodes: PathNode[],
+  closed: boolean,
+  commands: string[],
+): void {
+  if (nodes.length === 0) return;
+  commands.push(`M ${format(nodes[0].x)} ${format(nodes[0].y)}`);
   for (let index = 1; index < nodes.length; index += 1) {
     segment(nodes[index - 1], nodes[index], commands);
   }
-
   if (closed && nodes.length > 1) {
     segment(nodes[nodes.length - 1], nodes[0], commands);
     commands.push("Z");
+  }
+}
+
+/**
+ * Builds SVG path data (`d`) for a path shape. Optional `holes` loops are
+ * appended as subpaths (intended to be filled with the even-odd rule).
+ */
+export function buildPathD(
+  nodes: PathNode[],
+  closed: boolean,
+  holes?: PathNode[][],
+): string {
+  if (nodes.length === 0) return "";
+
+  const commands: string[] = [];
+  appendLoop(nodes, closed, commands);
+  if (holes && holes.length > 0) {
+    for (const hole of holes) {
+      if (hole.length >= 2) appendLoop(hole, true, commands);
+    }
   }
 
   return commands.join(" ");

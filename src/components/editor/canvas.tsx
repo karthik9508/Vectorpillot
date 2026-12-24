@@ -1456,15 +1456,16 @@ function ShapeView({
       {shape.type === "path" && (
         <>
           <path
-            d={buildPathD(shape.nodes, shape.closed)}
+            d={buildPathD(shape.nodes, shape.closed, shape.holes)}
             fill={shape.fill}
+            fillRule={shape.holes && shape.holes.length > 0 ? "evenodd" : undefined}
             stroke={shape.stroke}
             strokeWidth={shape.strokeWidth}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
           <path
-            d={buildPathD(shape.nodes, shape.closed)}
+            d={buildPathD(shape.nodes, shape.closed, shape.holes)}
             fill="none"
             stroke="transparent"
             strokeWidth={Math.max(14 / zoom, shape.strokeWidth)}

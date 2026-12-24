@@ -228,10 +228,16 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 - Keep canvas rendering, SVG export and PDF export consistent; codes, text and
   paths are drawn as real vectors, never flattened bitmaps.
 - Image tracing (`src/lib/editor/trace.ts`, `image-trace-panel.tsx`) produces
-  ordinary closed `PathShape` layers in one history batch and is purely
+  ordinary closed Bézier `PathShape` layers in one history batch and is purely
   client-side. Keep it self-contained (no server route or upload), cap path and
   node counts so traced results stay editable/saveable, and preserve the
   source image layer unless the user opts to hide it.
+- `PathShape.holes` holds optional inner contour loops (used for transparent
+  cut-outs in traces) rendered with the even-odd fill rule. When touching path
+  rendering or geometry, update the outer `nodes` and every `holes` loop in
+  `path.ts` (`buildPathD`), `canvas.tsx`, `svg.ts`, `pdf.ts` (`f*`/`B*`),
+  `geometry.ts` (translate/geometryPatch/resize) and `documents/model.ts`
+  sanitization, where holes share the per-path `MAX_PATH_NODES` budget.
 
 ## AI design agent
 

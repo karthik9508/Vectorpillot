@@ -159,6 +159,13 @@ export function translateShape(shape: Shape, dx: number, dy: number): Shape {
     return {
       ...shape,
       nodes: shape.nodes.map((node) => translateNode(node, dx, dy)),
+      ...(shape.holes && shape.holes.length > 0
+        ? {
+            holes: shape.holes.map((hole) =>
+              hole.map((node) => translateNode(node, dx, dy)),
+            ),
+          }
+        : {}),
     };
   }
 
@@ -172,7 +179,12 @@ export function geometryPatch(shape: Shape): ShapePatch {
   }
 
   if (shape.type === "path") {
-    return { nodes: shape.nodes };
+    return {
+      nodes: shape.nodes,
+      ...(shape.holes && shape.holes.length > 0
+        ? { holes: shape.holes }
+        : {}),
+    };
   }
 
   if (shape.type === "text") {
@@ -254,8 +266,8 @@ export function resizeShapeToBounds(shape: Shape, bounds: Bounds): ShapePatch {
   const mapX = (value: number) => bounds.x + (value - from.x) * scaleX;
   const mapY = (value: number) => bounds.y + (value - from.y) * scaleY;
 
-  return {
-    nodes: shape.nodes.map((node) => ({
+  const mapNodes = (nodes: PathNode[]) =>
+    nodes.map((node) => ({
       x: mapX(node.x),
       y: mapY(node.y),
       ...(node.inX !== undefined && node.inY !== undefined
@@ -264,7 +276,13 @@ export function resizeShapeToBounds(shape: Shape, bounds: Bounds): ShapePatch {
       ...(node.outX !== undefined && node.outY !== undefined
         ? { outX: mapX(node.outX), outY: mapY(node.outY) }
         : {}),
-    })),
+    }));
+
+  return {
+    nodes: mapNodes(shape.nodes),
+    ...(shape.holes && shape.holes.length > 0
+      ? { holes: shape.holes.map(mapNodes) }
+      : {}),
   };
 }
 

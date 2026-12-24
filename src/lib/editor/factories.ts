@@ -79,7 +79,12 @@ export function createPathShape(
   nodes: PathNode[],
   closed: boolean,
   name: string,
-  style: { fill?: string; stroke?: string; strokeWidth?: number } = {},
+  style: {
+    fill?: string;
+    stroke?: string;
+    strokeWidth?: number;
+    holes?: PathNode[][];
+  } = {},
   id = newId(),
 ): PathShape {
   return {
@@ -88,6 +93,7 @@ export function createPathShape(
     name,
     nodes,
     closed,
+    ...(style.holes && style.holes.length > 0 ? { holes: style.holes } : {}),
     fill: style.fill ?? "transparent",
     stroke: style.stroke ?? DEFAULT_FILL,
     strokeWidth: style.strokeWidth ?? DEFAULT_LINE_WIDTH,
