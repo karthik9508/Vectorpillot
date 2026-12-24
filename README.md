@@ -482,6 +482,38 @@ applied) and the upgrade dialog explains that online payments are not configured
 Pro upgrades are one-time payments for the chosen period (₹399/month or
 ₹2,999/year); paying again while Pro is active extends the expiry date.
 
+### Razorpay webhook setup
+
+The server exposes `POST /api/billing/webhook`. The normal checkout
+`/api/billing/verify` path activates Pro immediately after payment, while the
+webhook backs it up if the buyer closes the browser before that request runs.
+Both paths cross-check the order and payment with Razorpay and activate Pro
+idempotently per payment id.
+
+1. Generate a random webhook secret (for example 32 random bytes encoded as
+   base64url). Put the same value in `.env.local` locally and `/opt/vectorpilot/app/.env`
+   on the server as `RAZORPAY_WEBHOOK_SECRET=...`, then restart the app. Never
+   commit the secret or expose it to browser code.
+2. In the Razorpay Dashboard open **Accounts & Settings → Webhooks** and click
+   **+ Add New Webhook**.
+   - **URL**: `https://vectorpilot.tech/api/billing/webhook`
+   - **Secret**: the same value as `RAZORPAY_WEBHOOK_SECRET`
+   - **Alert email**: an address that should receive webhook failure notices
+   - **Active events**: `payment.captured` and `order.paid`
+3. Save the webhook. Live and Test mode keep separate webhook lists; if you test
+   with `rzp_test_...` keys, create a Test-mode webhook too and keep the secret
+   in sync with the environment being tested.
+4. Test a payment or use Razorpay's webhook delivery logs to confirm deliveries
+   return `2xx`. Endpoint responses: `503` when `RAZORPAY_WEBHOOK_SECRET` is
+   missing, `400` for an invalid signature or unverifiable payment, `200` with
+   `{ ok: true, ignored: true }` for unrelated events, and `200` with activation
+   status for a verified payment. Razorpay retries non-2xx deliveries with
+   exponential backoff for 24 hours.
+5. The route verifies `X-Razorpay-Signature` as an HMAC-SHA256 of the raw request
+   body using the webhook secret before parsing the JSON, then re-fetches the
+   order and payment from Razorpay to verify amount, currency, interval and
+   account before calling the service-role activation RPC.
+
 Documents saved by earlier versions in `.data/documents.json` can be copied into
 an existing Supabase Auth account. The import script needs the server-only
 service-role key in `.env.local` (`SUPABASE_SERVICE_ROLE_KEY` — never expose it

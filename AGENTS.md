@@ -314,7 +314,11 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 - Env: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`
   and optional `RAZORPAY_WEBHOOK_SECRET`. Without Razorpay keys, upgrades show
   a not-configured notice while the Free cap still applies (once migration
-  `0003` is applied).
+  `0003` is applied). The Razorpay webhook endpoint verifies the
+  `X-Razorpay-Signature` HMAC over the raw body, accepts `payment.captured` and
+  `order.paid`, ignores other signed events with `2xx`, and re-verifies each
+  payment with Razorpay before idempotent activation; see the README for the
+  dashboard setup steps.
 - Billing UI: landing pricing section (`src/app/page.tsx`), plan badge/usage in
   `user-menu.tsx` and the Download menu (`document-actions.tsx`), and
   `upgrade-dialog.tsx` for plan selection + Razorpay Checkout. `/editor?upgrade=monthly|yearly`
