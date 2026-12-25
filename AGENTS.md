@@ -51,9 +51,11 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 | Route | Access | Notes |
 | --- | --- | --- |
 | `/` | public | Landing page |
-| `/login` | public | Combined sign-in / create-account form |
+| `/login` | public | Combined sign-in / create-account form (email + Google) |
+| `/auth/callback` | public | Google OAuth PKCE callback; exchanges code, sets session, redirects to safe `next` |
 | `/editor` | signed in | Studio; redirects to `/login?next=/editor` |
 | `/api/auth/signup`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/session` | public | Supabase Auth endpoints |
+| `/api/auth/oauth/google` | public | Starts Supabase Google OAuth and redirects to Google |
 | `/api/documents`, `/api/documents/[id]` | signed in | List/save and load/delete |
 | `/api/ai/status`, `/api/ai/plan` | signed in | Planner status and plan generation |
 | `/api/billing/status`, `/api/billing/export`, `/api/billing/transfer-key` | signed in | Plan status, Free export quota, draft-key transfer |

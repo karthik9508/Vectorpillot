@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AuthForm, type AuthMode } from "@/components/auth/auth-form";
+import { oauthErrorMessage } from "@/lib/auth/oauth";
+import { safeNextPath } from "@/lib/auth/redirect";
 import { getCurrentUser } from "@/lib/auth/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 
@@ -17,25 +19,11 @@ export const instant = false;
 type LoginSearchParams = {
   next?: string | string[];
   mode?: string | string[];
+  oauthError?: string | string[];
 };
 
 function firstValue(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
-}
-
-/** Only allows internal destinations after signing in. */
-function safeNextPath(value: string | undefined): string {
-  if (
-    value &&
-    value.startsWith("/") &&
-    !value.startsWith("//") &&
-    !value.startsWith("/login") &&
-    !value.startsWith("/api/") &&
-    value.length <= 512
-  ) {
-    return value;
-  }
-  return "/editor";
 }
 
 export default async function LoginPage({
@@ -56,6 +44,7 @@ export default async function LoginPage({
       nextPath={nextPath}
       initialMode={mode}
       configured={isSupabaseConfigured()}
+      initialError={oauthErrorMessage(firstValue(params.oauthError))}
     />
   );
 }

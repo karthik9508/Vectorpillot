@@ -277,9 +277,15 @@ Postgres with row-level security.
   feature set and workflow, with clear paths to create an account or sign in
 - `/login` provides a combined auth page: **Sign in** and **Create account**
   tabs with inline validation, password visibility toggle and friendly errors
-- Accounts and sessions are handled by **Supabase Auth** (email + password).
-  Passwords are hashed and managed by Supabase and never stored by VectorPilot;
-  the display name is saved in the account's `full_name` user metadata
+- **Continue with Google** starts Supabase Google OAuth (`/api/auth/oauth/google`).
+  The callback at `/auth/callback` exchanges the PKCE code for a Supabase
+  session and sends the user to their original destination (default `/editor`).
+  New Google users get an account automatically; canceled consent and OAuth
+  failures return to `/login` with a friendly message
+- Accounts and sessions are handled by **Supabase Auth** (email + password and
+  Google OAuth). Passwords are hashed and managed by Supabase and never stored
+  by VectorPilot; the display name is saved in the account's `full_name` user
+  metadata (or comes from the Google profile name)
 - `@supabase/ssr` keeps the Supabase session in HttpOnly cookies. The proxy
   refreshes access tokens before `/editor`, `/login` and `/api/*` requests
 - **The studio at `/editor` is private**: the proxy redirects visitors without
@@ -437,6 +443,28 @@ shows a check-inbox notice; disable it for instant sign-up during local
 development. Add `http://localhost:3000` (and your production URL) under
 Authentication → URL Configuration when using email links.
 
+To enable **Continue with Google**:
+
+1. In the [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
+   configure the OAuth consent screen and create an **OAuth client ID** of type
+   **Web application**. Add your app origins (`http://localhost:3000` and
+   `https://vectorpilot.tech`) under **Authorized JavaScript origins**, and add
+   Supabase's callback `https://<project-ref>.supabase.co/auth/v1/callback`
+   under **Authorized redirect URIs**.
+2. In the Supabase Dashboard, open **Authentication → Providers → Google**,
+   enable the provider, paste the Google **Client ID** and **Client Secret**,
+   and save.
+3. In **Authentication → URL Configuration**, add the app callback URLs:
+   `http://localhost:3000/auth/callback` and
+   `https://vectorpilot.tech/auth/callback` (and set the Site URL to your
+   production origin). The app redirects to `/auth/callback?next=...` after
+   Google consent.
+
+No extra environment variables are needed for Google sign-in; if
+`NEXT_PUBLIC_SITE_URL` is set, use the same origin in the Supabase redirect
+URLs. Without the provider configured, the button returns to `/login` with a
+"not enabled" notice while email/password auth keeps working.
+
 The AI design agent works offline with its built-in planner. To enable the
 OpenAI-compatible model provider, add these to `.env.local` (or `.env`, see
 `.env.example`):
@@ -560,6 +588,8 @@ npm run lint    # ESLint flat config
 | `GET`    | `/editor`             | ✅   | Protected vector studio                  |
 | `POST`   | `/api/auth/signup`    | —    | Create an account and start a session   |
 | `POST`   | `/api/auth/login`     | —    | Sign in and set the session cookie      |
+| `GET`    | `/api/auth/oauth/google` | — | Start Google OAuth via Supabase        |
+| `GET`    | `/auth/callback`      | —    | Exchange the OAuth code for a session    |
 | `POST`   | `/api/auth/logout`    | —    | Clear the session cookie                 |
 | `GET`    | `/api/auth/session`   | —    | Return the current signed-in user        |
 | `GET`    | `/api/health`         | —    | Request-time health check                |
@@ -599,10 +629,11 @@ src/app/opengraph-image.tsx         Generated Open Graph share image
 src/app/twitter-image.tsx           Generated Twitter share image
 src/lib/seo.ts                      Site URL, titles, keywords, FAQ and JSON-LD
 src/app/login/page.tsx              Auth page wrapper (redirects signed-in users)
+src/app/auth/callback/route.ts      OAuth PKCE code exchange + session cookies
 src/app/editor/page.tsx             Protected editor entry point
 src/proxy.ts                        Supabase session refresh + /editor redirect
 src/app/api/health/route.ts         Request-time health endpoint
-src/app/api/auth/                   Signup, login, logout and session routes
+src/app/api/auth/                   Signup, login, Google OAuth, logout and session routes
 src/app/api/documents/              List/save + load/delete routes (auth required)
 src/app/api/ai/                     Plan + status routes for the AI agent (auth required)
 src/app/api/billing/                Plan status, export quota, checkout, verify and webhook routes
@@ -656,6 +687,8 @@ src/lib/ai/
 src/lib/auth/
   types.ts                          Public user type, validation + user mapping
   server.ts                         Page guards + API auth helpers
+  redirect.ts                       Safe post-login paths + public request origin
+  oauth.ts                          Google OAuth callback/error mapping
 src/lib/billing/
   plans.ts                          Free/Pro pricing, limits, usage types and formatters
   server.ts                         Plan status, export quota RPCs and Pro activation
@@ -816,7 +849,8 @@ scripts/
 - New shapes use the VectorPilot accent (`#FF6B57`) and rounded corners by default;
   tweak them in `src/lib/editor/factories.ts`.
 - Accounts and sessions are provided by Supabase Auth (`@supabase/supabase-js`
-  + `@supabase/ssr`). Passwords never touch VectorPilot storage; the app only
+  + `@supabase/ssr`), including Google OAuth via `/api/auth/oauth/google` and
+  `/auth/callback`. Passwords never touch VectorPilot storage; the app only
   reads the verified user and their `full_name` metadata.
 - Free/Pro billing lives in `public.subscriptions`, `public.design_exports` and
   `public.billing_payments` (migration `0003`). RLS lets accounts read only their
