@@ -29,6 +29,23 @@ export type BillingUsage = {
   period: string;
 };
 
+export type CouponPlanQuote = {
+  /** Plan price in paise before the coupon discount. */
+  originalAmount: number;
+  /** Discount in paise. */
+  discountAmount: number;
+  /** Final payable amount in paise. */
+  amount: number;
+};
+
+export type CouponQuote = {
+  couponPercent: number;
+  pricing: {
+    monthly: CouponPlanQuote;
+    yearly: CouponPlanQuote;
+  };
+};
+
 export type BillingStatus = {
   plan: BillingPlan;
   interval: BillingInterval | null;

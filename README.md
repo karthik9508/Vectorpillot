@@ -342,6 +342,13 @@ Postgres with row-level security.
   Razorpay keys the Free cap still works and upgrades show a "payments not
   configured" notice. `RAZORPAY_WEBHOOK_SECRET` is optional for buyers who close
   the browser before the checkout handler runs
+- Private promotional coupons can be configured with the server-only
+  `BILLING_COUPONS` env variable (comma-separated `CODE:PERCENT` entries, 1–99).
+  The upgrade dialog has a neutral coupon field, and `POST /api/billing/coupon`
+  plus `POST /api/billing/checkout` validate codes server-side without exposing
+  them in the page or client bundle. The applied percentage is stored in the
+  Razorpay order notes and re-checked by `/api/billing/verify` and the webhook
+  against the discounted amount
 
 ### SEO & discoverability
 
@@ -537,6 +544,8 @@ RAZORPAY_KEY_ID=rzp_test_...                     # or rzp_live_...
 RAZORPAY_KEY_SECRET=...
 # Optional webhook (Razorpay dashboard → Webhooks → payment.captured):
 RAZORPAY_WEBHOOK_SECRET=...
+# Optional private coupons (comma-separated CODE:PERCENT entries):
+# BILLING_COUPONS=PRIVATE_CODE:25
 ```
 
 The webhook URL is `https://<your-domain>/api/billing/webhook`. Without Razorpay
@@ -618,7 +627,8 @@ npm run lint    # ESLint flat config
 | `GET`    | `/api/billing/status` | ✅   | Plan, expiry and monthly export usage    |
 | `POST`   | `/api/billing/export` | ✅   | Authorize an export and count a distinct design (Free cap) |
 | `POST`   | `/api/billing/transfer-key` | ✅ | Move draft export usage to a saved document |
-| `POST`   | `/api/billing/checkout` | ✅ | Create a Razorpay order for Pro monthly/yearly |
+| `POST`   | `/api/billing/coupon` | ✅   | Validate a private coupon and preview discounted plan prices |
+| `POST`   | `/api/billing/checkout` | ✅ | Create a Razorpay order for Pro monthly/yearly (optional coupon) |
 | `POST`   | `/api/billing/verify` | ✅   | Verify checkout signature + payment and activate/extend Pro |
 | `POST`   | `/api/billing/webhook` | signed | Optional Razorpay `payment.captured` webhook |
 
@@ -649,7 +659,7 @@ src/app/api/health/route.ts         Request-time health endpoint
 src/app/api/auth/                   Signup, login, Google OAuth, logout and session routes
 src/app/api/documents/              List/save + load/delete routes (auth required)
 src/app/api/ai/                     Plan + status routes for the AI agent (auth required)
-src/app/api/billing/                Plan status, export quota, checkout, verify and webhook routes
+src/app/api/billing/                Plan status, export quota, coupon, checkout, verify and webhook routes
 src/components/auth/
   auth-form.tsx                     Sign-in / create-account form
 src/components/brand/

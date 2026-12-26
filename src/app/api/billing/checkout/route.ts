@@ -1,5 +1,12 @@
 import { getApiContext, unauthorizedResponse } from "@/lib/auth/server";
 import {
+  clearCouponAttempts,
+  hasCouponInput,
+  isCouponAttemptBlocked,
+  quoteProOrder,
+  recordFailedCouponAttempt,
+} from "@/lib/billing/coupons";
+import {
   arePaymentsConfigured,
   NO_STORE_HEADERS,
 } from "@/lib/billing/server";
@@ -47,12 +54,34 @@ export async function POST(request: Request) {
     );
   }
   const interval = record.interval;
+  const couponSubmitted = hasCouponInput(record.couponCode);
+
+  if (couponSubmitted && isCouponAttemptBlocked(context.user.id)) {
+    return Response.json(
+      {
+        error: "Too many coupon attempts. Please try again in a few minutes.",
+        code: "rate_limited",
+      },
+      { status: 429, headers: NO_STORE_HEADERS },
+    );
+  }
+
+  const quote = quoteProOrder(interval, record.couponCode);
+  if (!quote) {
+    if (couponSubmitted) recordFailedCouponAttempt(context.user.id);
+    return Response.json(
+      { error: "That coupon code isn't valid.", code: "invalid_coupon" },
+      { status: 400, headers: NO_STORE_HEADERS },
+    );
+  }
+  if (couponSubmitted) clearCouponAttempts(context.user.id);
 
   try {
     const order = await createRazorpayOrder({
       userId: context.user.id,
       userEmail: context.user.email,
       interval,
+      couponPercent: quote.couponPercent > 0 ? quote.couponPercent : undefined,
     });
 
     return Response.json(
@@ -60,6 +89,9 @@ export async function POST(request: Request) {
         orderId: order.id,
         amount: order.amount,
         currency: order.currency,
+        originalAmount: quote.originalAmount,
+        discountAmount: quote.discountAmount,
+        couponPercent: quote.couponPercent > 0 ? quote.couponPercent : null,
         keyId: keys.keyId,
         interval,
         name: context.user.name,

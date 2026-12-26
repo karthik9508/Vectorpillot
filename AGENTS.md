@@ -59,7 +59,8 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 | `/api/documents`, `/api/documents/[id]` | signed in | List/save and load/delete |
 | `/api/ai/status`, `/api/ai/plan` | signed in | Planner status and plan generation |
 | `/api/billing/status`, `/api/billing/export`, `/api/billing/transfer-key` | signed in | Plan status, Free export quota, draft-key transfer |
-| `/api/billing/checkout`, `/api/billing/verify` | signed in | Razorpay order creation and payment verification |
+| `/api/billing/coupon` | signed in | Server-side private coupon validation and discount preview |
+| `/api/billing/checkout`, `/api/billing/verify` | signed in | Razorpay order creation (optional coupon) and payment verification |
 | `/api/billing/webhook` | signed | Optional Razorpay payment activation webhook |
 | `/api/health` | public | Request-time health check |
 | `/robots.txt`, `/sitemap.xml`, `/opengraph-image`, `/twitter-image` | public | SEO metadata routes (`robots.ts`, `sitemap.ts`, generated OG/Twitter image) |
@@ -324,14 +325,22 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   payment per period with manual renewal; paying again extends from the current
   expiry. Never send `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` or the
   service-role key to the browser.
-- Env: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`
-  and optional `RAZORPAY_WEBHOOK_SECRET`. Without Razorpay keys, upgrades show
+- Env: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`,
+  optional `RAZORPAY_WEBHOOK_SECRET` and optional private `BILLING_COUPONS`
+  (comma-separated `CODE:PERCENT`, 1–99). Without Razorpay keys, upgrades show
   a not-configured notice while the Free cap still applies (once migration
   `0003` is applied). The Razorpay webhook endpoint verifies the
   `X-Razorpay-Signature` HMAC over the raw body, accepts `payment.captured` and
   `order.paid`, ignores other signed events with `2xx`, and re-verifies each
   payment with Razorpay before idempotent activation; see the README for the
   dashboard setup steps.
+- Promotional coupons live only in server env (`src/lib/billing/coupons.ts`):
+  validate codes on the server in `/api/billing/coupon` and
+  `/api/billing/checkout`, compute discounted paise server-side, record
+  `coupon_percent` in Razorpay order notes, and have `verifyOrderPayment()`
+  re-check the discounted order/payment amount. Never add real coupon codes to
+  source, docs, `.env.example`, `NEXT_PUBLIC_*` variables or public pages; the
+  upgrade dialog only shows a neutral coupon input and applied discount.
 - Billing UI: landing pricing section (`src/app/page.tsx`), plan badge/usage in
   `user-menu.tsx` and the Download menu (`document-actions.tsx`), and
   `upgrade-dialog.tsx` for plan selection + Razorpay Checkout. `/editor?upgrade=monthly|yearly`

@@ -16,6 +16,8 @@ import {
   formatInr,
   type BillingInterval,
   type BillingStatus,
+  type CouponPlanQuote,
+  type CouponQuote,
 } from "@/lib/billing/plans";
 import {
   loadRazorpayCheckout,
@@ -31,6 +33,15 @@ const PRO_FEATURES = [
   "Every drawing, text, QR and bulk-code tool",
   "AI design agent and occasional AI images",
 ];
+
+type AppliedCoupon = CouponQuote & { code: string };
+
+type CouponQuoteResponse = {
+  couponPercent?: number;
+  pricing?: Partial<Record<BillingInterval, CouponPlanQuote>>;
+  error?: string;
+  code?: string;
+};
 
 export function UpgradeDialog() {
   const open = useUiStore((state) => state.upgradeOpen);
@@ -50,6 +61,10 @@ function UpgradeDialogBody() {
     preferredInterval ?? "yearly",
   );
   const [phase, setPhase] = useState<"idle" | "opening" | "verifying">("idle");
+  const [couponInput, setCouponInput] = useState("");
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
 
   useEffect(() => {
     void useBillingStore.getState().refresh();
@@ -63,11 +78,63 @@ function UpgradeDialogBody() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [close, phase]);
 
-  const busy = phase !== "idle";
+  const busy = phase !== "idle" || couponBusy;
   const isPro = status?.plan === "pro";
   const paymentsConfigured = Boolean(
     status?.paymentsConfigured && status?.billingReady,
   );
+  const couponQuote = appliedCoupon?.pricing[interval] ?? null;
+  const payableAmount = couponQuote
+    ? couponQuote.amount / 100
+    : BILLING_PRICING[interval];
+  const priceUnit = interval === "yearly" ? "/year" : "/month";
+
+  const applyCoupon = async () => {
+    const code = couponInput.trim();
+    if (!code || couponBusy || phase !== "idle") return;
+
+    setCouponBusy(true);
+    setCouponError(null);
+    try {
+      const response = await fetch("/api/billing/coupon", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ couponCode: code }),
+      });
+      const payload = (await response.json().catch(() => null)) as
+        | CouponQuoteResponse
+        | null;
+      const monthly = payload?.pricing?.monthly;
+      const yearly = payload?.pricing?.yearly;
+
+      if (
+        !response.ok ||
+        typeof payload?.couponPercent !== "number" ||
+        !monthly ||
+        !yearly
+      ) {
+        setCouponError(payload?.error ?? "That coupon code isn't valid.");
+        return;
+      }
+
+      setAppliedCoupon({
+        code,
+        couponPercent: payload.couponPercent,
+        pricing: { monthly, yearly },
+      });
+      setCouponInput("");
+    } catch {
+      setCouponError("Could not check the coupon. Please try again.");
+    } finally {
+      setCouponBusy(false);
+    }
+  };
+
+  const removeCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput("");
+    setCouponError(null);
+  };
 
   const verifyPayment = async (
     response: RazorpayCheckoutResponse,
@@ -116,11 +183,15 @@ function UpgradeDialogBody() {
     if (busy || isPro || !paymentsConfigured) return;
     setPhase("opening");
     const chosen = interval;
+    const chosenUnit = chosen === "yearly" ? "/year" : "/month";
     try {
       const orderResponse = await fetch("/api/billing/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ interval: chosen }),
+        body: JSON.stringify({
+          interval: chosen,
+          ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
+        }),
       });
       const order = (await orderResponse.json().catch(() => null)) as
         | {
@@ -130,7 +201,9 @@ function UpgradeDialogBody() {
             keyId?: string;
             name?: string;
             email?: string;
+            couponPercent?: number | null;
             error?: string;
+            code?: string;
           }
         | null;
       if (
@@ -139,6 +212,10 @@ function UpgradeDialogBody() {
         !order.keyId ||
         typeof order.amount !== "number"
       ) {
+        if (order?.code === "invalid_coupon") {
+          setAppliedCoupon(null);
+          setCouponError("That coupon code isn't valid.");
+        }
         throw new Error(order?.error ?? "Checkout could not be started.");
       }
 
@@ -149,15 +226,18 @@ function UpgradeDialogBody() {
         );
       }
 
+      const couponPercent =
+        typeof order.couponPercent === "number" && order.couponPercent > 0
+          ? order.couponPercent
+          : null;
       const checkout = new window.Razorpay({
         key: order.keyId,
         amount: order.amount,
         currency: order.currency ?? "INR",
         name: "VectorPilot Pro",
-        description:
-          chosen === "yearly"
-            ? `Pro yearly · ${formatInr(BILLING_PRICING.yearly)}/year`
-            : `Pro monthly · ${formatInr(BILLING_PRICING.monthly)}/month`,
+        description: `Pro ${chosen} · ${formatInr(order.amount / 100)}${chosenUnit}${
+          couponPercent ? ` (${couponPercent}% off)` : ""
+        }`,
         order_id: order.orderId,
         prefill: {
           name: order.name ?? "",
@@ -273,6 +353,8 @@ function UpgradeDialogBody() {
                     unit="/month"
                     caption="Billed monthly"
                     selected={interval === "monthly"}
+                    quote={appliedCoupon?.pricing.monthly}
+                    couponPercent={appliedCoupon?.couponPercent}
                     onSelect={() => setInterval("monthly")}
                   />
                   <IntervalOption
@@ -282,10 +364,99 @@ function UpgradeDialogBody() {
                     caption="Billed once a year"
                     badge="Save 37%"
                     selected={interval === "yearly"}
+                    quote={appliedCoupon?.pricing.yearly}
+                    couponPercent={appliedCoupon?.couponPercent}
                     onSelect={() => setInterval("yearly")}
                   />
                 </div>
               </section>
+
+              <div className="rounded-xl border border-white/5 bg-white/[0.02] p-4">
+                {appliedCoupon ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-start gap-2">
+                      <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full bg-emerald-400/15 text-emerald-400">
+                        <Check className="size-2.5" strokeWidth={2.5} />
+                      </span>
+                      <div>
+                        <p className="text-xs font-medium text-zinc-100">
+                          Coupon applied · {appliedCoupon.couponPercent}% off
+                        </p>
+                        <p className="mt-0.5 text-[10px] leading-relaxed text-zinc-500">
+                          You pay{" "}
+                          <span className="font-medium text-zinc-300">
+                            {formatInr(payableAmount)}
+                            {priceUnit}
+                          </span>{" "}
+                          instead of {formatInr(BILLING_PRICING[interval])}
+                          {priceUnit} on the {interval} plan.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={removeCoupon}
+                      disabled={busy}
+                      className="inline-flex h-7 items-center rounded-lg border border-white/10 bg-white/[0.04] px-2.5 text-[10px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void applyCoupon();
+                    }}
+                  >
+                    <label
+                      htmlFor="upgrade-coupon"
+                      className="text-[11px] font-medium text-zinc-300"
+                    >
+                      Coupon code
+                    </label>
+                    <div className="mt-1.5 flex gap-2">
+                      <input
+                        id="upgrade-coupon"
+                        type="text"
+                        value={couponInput}
+                        onChange={(event) => {
+                          setCouponInput(event.target.value);
+                          if (couponError) setCouponError(null);
+                        }}
+                        disabled={busy}
+                        maxLength={64}
+                        autoComplete="off"
+                        autoCapitalize="characters"
+                        spellCheck={false}
+                        placeholder="Enter code"
+                        className="h-8 min-w-0 flex-1 rounded-lg border border-white/10 bg-[#0d0f14] px-2.5 text-[11px] text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-[#ff6b57]/60 disabled:opacity-40"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy || !couponInput.trim()}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.06] px-3 text-[11px] font-medium text-zinc-200 transition-colors hover:bg-white/[0.1] hover:text-white disabled:pointer-events-none disabled:opacity-40"
+                      >
+                        {couponBusy && (
+                          <Loader2
+                            className="size-3.5 animate-spin"
+                            strokeWidth={1.75}
+                          />
+                        )}
+                        Apply
+                      </button>
+                    </div>
+                    {couponError && (
+                      <p
+                        role="alert"
+                        className="mt-1.5 text-[10px] text-red-400"
+                      >
+                        {couponError}
+                      </p>
+                    )}
+                  </form>
+                )}
+              </div>
 
               <div className="rounded-xl border border-white/5 bg-white/[0.02] p-4">
                 <div className="flex items-center gap-2">
@@ -363,9 +534,7 @@ function UpgradeDialogBody() {
                     ? "Opening checkout…"
                     : phase === "verifying"
                       ? "Verifying payment…"
-                      : `Upgrade — ${formatInr(BILLING_PRICING[interval])}${
-                          interval === "yearly" ? "/year" : "/month"
-                        }`}
+                      : `Upgrade — ${formatInr(payableAmount)}${priceUnit}`}
                 </button>
               </>
             )}
@@ -453,6 +622,8 @@ function IntervalOption({
   caption,
   badge,
   selected,
+  quote,
+  couponPercent,
   onSelect,
 }: {
   interval: BillingInterval;
@@ -461,8 +632,12 @@ function IntervalOption({
   caption: string;
   badge?: string;
   selected: boolean;
+  quote?: CouponPlanQuote;
+  couponPercent?: number;
   onSelect: () => void;
 }) {
+  const payable = quote ? quote.amount / 100 : price;
+
   return (
     <button
       type="button"
@@ -478,19 +653,32 @@ function IntervalOption({
         <span className="text-[11px] font-medium capitalize text-zinc-300">
           {interval}
         </span>
-        {badge && (
+        {couponPercent ? (
           <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[9px] font-semibold text-emerald-300">
-            {badge}
+            {couponPercent}% off
           </span>
+        ) : (
+          badge && (
+            <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[9px] font-semibold text-emerald-300">
+              {badge}
+            </span>
+          )
         )}
       </div>
       <p className="mt-2 text-xl font-semibold tracking-tight text-white">
-        {formatInr(price)}
+        {formatInr(payable)}
         <span className="ml-1 text-[11px] font-normal text-zinc-500">
           {unit}
         </span>
       </p>
-      <p className="mt-1 text-[10px] text-zinc-500">{caption}</p>
+      <p className="mt-1 text-[10px] text-zinc-500">
+        {quote && (
+          <span className="mr-1 text-zinc-400 line-through">
+            {formatInr(quote.originalAmount / 100)}
+          </span>
+        )}
+        {caption}
+      </p>
     </button>
   );
 }

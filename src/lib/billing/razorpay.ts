@@ -4,7 +4,11 @@
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { priceInPaise, type BillingInterval } from "./plans";
+import {
+  expectedOrderAmount,
+  quoteWithCouponPercent,
+} from "./coupons";
+import { type BillingInterval } from "./plans";
 
 const RAZORPAY_API_BASE = "https://api.razorpay.com/v1";
 
@@ -105,8 +109,16 @@ export async function createRazorpayOrder(input: {
   userId: string;
   userEmail: string;
   interval: BillingInterval;
+  couponPercent?: number;
 }): Promise<RazorpayOrder> {
-  const amount = priceInPaise(input.interval);
+  const couponPercent =
+    typeof input.couponPercent === "number" &&
+    Number.isInteger(input.couponPercent) &&
+    input.couponPercent > 0 &&
+    input.couponPercent < 100
+      ? input.couponPercent
+      : 0;
+  const amount = quoteWithCouponPercent(input.interval, couponPercent).amount;
   const receipt = `vp_${input.userId.replace(/-/g, "").slice(0, 16)}_${Date.now().toString(36)}`.slice(
     0,
     40,
@@ -122,6 +134,9 @@ export async function createRazorpayOrder(input: {
         user_id: input.userId,
         interval: input.interval,
         email: input.userEmail,
+        ...(couponPercent > 0
+          ? { coupon_percent: String(couponPercent) }
+          : {}),
       },
     },
   });
@@ -212,8 +227,12 @@ export async function verifyOrderPayment(
     : null;
   if (!userId || !interval) return null;
 
-  const expectedAmount = priceInPaise(interval);
-  if (order.amount !== expectedAmount || payment.amount !== expectedAmount) {
+  const expectedAmount = expectedOrderAmount(interval, notes.coupon_percent);
+  if (
+    expectedAmount === null ||
+    order.amount !== expectedAmount ||
+    payment.amount !== expectedAmount
+  ) {
     return null;
   }
 
