@@ -101,6 +101,17 @@ export type EditorState = {
   selectShapes: (ids: string[], additive?: boolean) => void;
   addShape: (shape: Shape) => void;
   addShapes: (shapes: Shape[], groupName?: string) => void;
+  /**
+   * Applies generated bulk-template pages: the first entry replaces the active
+   * page (keeping its id/name) and the rest are inserted right after it.
+   */
+  applyTemplatePages: (
+    pages: Array<{
+      artboard: Artboard;
+      groups: Group[];
+      shapes: Shape[];
+    }>,
+  ) => boolean;
   updateShape: (id: string, patch: ShapePatch) => void;
   updateShapes: (patches: ShapePatchEntry[]) => void;
   removeShape: (id: string) => void;
@@ -626,6 +637,62 @@ export const useEditorStore = create<EditorState>()((rawSet, get) => {
           selectedIds: shapesToAdd.map((shape) => shape.id),
         };
       });
+    },
+
+    applyTemplatePages: (generatedPages) => {
+      if (generatedPages.length === 0) return false;
+
+      const state = get();
+      const activeIndex = state.pages.findIndex(
+        (page) => page.id === state.activePageId,
+      );
+      if (activeIndex < 0) return false;
+      const maxGenerated = MAX_PAGES - state.pages.length + 1;
+      if (maxGenerated <= 0) return false;
+
+      const incoming = generatedPages.slice(0, maxGenerated);
+      if (incoming.length === 0) return false;
+      state.checkpoint();
+
+      const current = state.pages[activeIndex];
+      const first = incoming[0];
+      const firstPage: Page = {
+        id: current.id,
+        name: current.name,
+        artboard: { ...first.artboard },
+        groups: structuredClone(first.groups),
+        shapes: structuredClone(first.shapes),
+      };
+
+      const pages = [...state.pages];
+      pages[activeIndex] = firstPage;
+      const created: Page[] = [];
+      const taken = [...pages];
+
+      for (const entry of incoming.slice(1)) {
+        const page: Page = {
+          id: newId(),
+          name: nextPageName(taken),
+          artboard: { ...entry.artboard },
+          groups: structuredClone(entry.groups),
+          shapes: structuredClone(entry.shapes),
+        };
+        created.push(page);
+        taken.push(page);
+      }
+
+      pages.splice(activeIndex + 1, 0, ...created);
+      set({
+        ...touched(state),
+        pages,
+        activePageId: current.id,
+        shapes: firstPage.shapes,
+        groups: firstPage.groups,
+        artboard: firstPage.artboard,
+        selectedIds: [],
+        cursor: null,
+      });
+      return true;
     },
 
     updateShape: (id, patch) =>

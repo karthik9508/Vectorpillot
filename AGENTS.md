@@ -229,6 +229,14 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   `barcode` or `text` to find every switch and union.
 - Keep canvas rendering, SVG export and PDF export consistent; codes, text and
   paths are drawn as real vectors, never flattened bitmaps.
+- Bulk QR/barcode generation (`bulk-codes.ts`, `bulk-codes-dialog.tsx`) has two
+  placement modes: **Template page** clones the active page for every valid data
+  row (replacing the visible code layers of the chosen kind with the row's
+  value while preserving the page size, all other layers, and each code's
+  position/size/style) and applies the result in one history batch through
+  `applyTemplatePages`; **Sheet grid** keeps the existing margins/gaps grid
+  insert and multipage PDF export. Template mode is the default when the active
+  page contains a QR/barcode layer.
 - Image tracing (`src/lib/editor/trace.ts`, `image-trace-panel.tsx`) produces
   ordinary closed Bézier `PathShape` layers in one history batch and is purely
   client-side. Keep it self-contained (no server route or upload), cap path and

@@ -34,25 +34,31 @@ import {
 } from "@/lib/editor/codes";
 import {
   MAX_BULK_ROWS,
+  MAX_BULK_TEMPLATE_PAGES,
   buildBulkItems,
   buildBulkPageShapes,
   buildBulkPrintPages,
+  buildBulkTemplatePage,
+  buildBulkTemplatePages,
   computeBulkGrid,
   detectDelimiter,
   findUnknownTemplateFields,
   getBulkFieldNames,
+  getBulkTemplateCodeShapes,
   guessHasHeader,
   parseBulkText,
   type BulkCodeKind,
   type BulkCodeStyle,
   type BulkDelimiter,
   type BulkItem,
+  type BulkPlacementMode,
 } from "@/lib/editor/bulk-codes";
 import {
   authorizeDesignExport,
   reportExportDenied,
 } from "@/lib/billing/actions";
 import { exportPdfPagesFile } from "@/lib/documents/export";
+import { buildSvgDocument } from "@/lib/editor/svg";
 import { useEditorStore } from "@/lib/editor/store";
 import type {
   Artboard,
@@ -155,9 +161,24 @@ function DialogBody() {
   const close = useUiStore((state) => state.closeBulkCodes);
   const artboard = useEditorStore((state) => state.artboard);
   const documentName = useEditorStore((state) => state.documentName);
+  const pages = useEditorStore((state) => state.pages);
+  const activePageId = useEditorStore((state) => state.activePageId);
   const pushToast = useToastStore((state) => state.push);
 
+  const activePage = useMemo(
+    () => pages.find((page) => page.id === activePageId) ?? null,
+    [pages, activePageId],
+  );
+
   const [initial] = useState(initialBulkState);
+  const [placement, setPlacement] = useState<BulkPlacementMode>(() => {
+    const state = useEditorStore.getState();
+    return state.shapes.some(
+      (shape) => shape.type === "qr" || shape.type === "barcode",
+    )
+      ? "template"
+      : "grid";
+  });
   const [kind, setKind] = useState<BulkCodeKind>(initial.kind);
   const [dataText, setDataText] = useState("");
   const [delimiterMode, setDelimiterMode] = useState<DelimiterMode>("auto");
@@ -228,6 +249,27 @@ function DialogBody() {
     [template, fields],
   );
 
+  const templateShapes = useMemo(
+    () =>
+      placement === "template"
+        ? getBulkTemplateCodeShapes(activePage, kind)
+        : [],
+    [placement, activePage, kind],
+  );
+  const templateShape =
+    templateShapes.length > 0
+      ? templateShapes[templateShapes.length - 1]
+      : null;
+  const templateMissing = placement === "template" && !templateShape;
+  const templateBarcode =
+    templateShape?.type === "barcode" ? templateShape : null;
+  const templateQr = templateShape?.type === "qr" ? templateShape : null;
+  // Template mode keeps the placed code's format/error correction so row
+  // validation always matches what the cloned pages will encode.
+  const itemFormat = templateBarcode?.format ?? barFormat;
+  const itemErrorCorrection =
+    templateQr?.errorCorrection ?? qrErrorCorrection;
+
   const items = useMemo(
     () =>
       tooManyRows
@@ -238,8 +280,8 @@ function DialogBody() {
             fields,
             template,
             kind,
-            format: barFormat,
-            errorCorrection: qrErrorCorrection,
+            format: itemFormat,
+            errorCorrection: itemErrorCorrection,
           }),
     [
       tooManyRows,
@@ -248,8 +290,8 @@ function DialogBody() {
       fields,
       template,
       kind,
-      barFormat,
-      qrErrorCorrection,
+      itemFormat,
+      itemErrorCorrection,
     ],
   );
 
@@ -320,12 +362,50 @@ function DialogBody() {
   );
 
   const pageCount =
-    selectedItems.length > 0 && layout.perPage > 0
-      ? Math.ceil(selectedItems.length / layout.perPage)
-      : 0;
+    selectedItems.length === 0
+      ? 0
+      : placement === "template"
+        ? selectedItems.length
+        : layout.perPage > 0
+          ? Math.ceil(selectedItems.length / layout.perPage)
+          : 0;
   const safePage = pageCount > 0 ? Math.min(page, pageCount) : 1;
   const pageStart = (safePage - 1) * layout.perPage;
-  const pageItems = selectedItems.slice(pageStart, pageStart + layout.perPage);
+  const pageItems =
+    placement === "template"
+      ? selectedItems.slice(safePage - 1, safePage)
+      : selectedItems.slice(pageStart, pageStart + layout.perPage);
+
+  const availableTemplatePages = Math.max(
+    0,
+    MAX_BULK_TEMPLATE_PAGES - pages.length + 1,
+  );
+  const templateSlotsError =
+    placement === "template" &&
+    selectedItems.length > 0 &&
+    selectedItems.length > availableTemplatePages
+      ? `This document can add ${
+          availableTemplatePages === 1
+            ? "1 template page"
+            : `${availableTemplatePages} template pages`
+        } at its current size (${pages.length} of ${MAX_BULK_TEMPLATE_PAGES} pages used). Use fewer rows or export the PDF.`
+      : null;
+
+  const templatePreviewSvg = useMemo(() => {
+    if (
+      placement !== "template" ||
+      !activePage ||
+      !templateShape ||
+      pageItems.length === 0
+    ) {
+      return null;
+    }
+    const preview = buildBulkTemplatePage(activePage, pageItems[0], kind);
+    return buildSvgDocument(preview.shapes, preview.artboard).replace(
+      /^<\?xml[^>]*>\s*/,
+      "",
+    );
+  }, [placement, activePage, templateShape, pageItems, kind]);
 
   const dataError = tooManyRows
     ? `Bulk generation supports up to ${MAX_BULK_ROWS} rows at a time (${dataRowCount} found).`
@@ -336,7 +416,9 @@ function DialogBody() {
     items.length === 0 ||
     validItems.length === 0 ||
     hasBlockingInvalid ||
-    Boolean(layout.error);
+    (placement === "grid" && Boolean(layout.error)) ||
+    templateMissing;
+  const insertBlocked = blocked || Boolean(templateSlotsError);
 
   const uniqueErrors = invalidItems
     .filter((item) => !item.error?.startsWith("Unknown field"))
@@ -374,7 +456,32 @@ function DialogBody() {
   };
 
   const handleInsert = () => {
-    if (blocked || pageCount === 0) return;
+    if (insertBlocked || pageCount === 0) return;
+
+    if (placement === "template") {
+      const state = useEditorStore.getState();
+      const templatePage =
+        state.pages.find((item) => item.id === state.activePageId) ??
+        state.pages[0];
+      if (!templatePage) return;
+
+      const generated = buildBulkTemplatePages(
+        templatePage,
+        selectedItems,
+        kind,
+      );
+      if (generated.length === 0) return;
+      if (!state.applyTemplatePages(generated)) return;
+
+      pushToast(
+        `Generated ${generated.length} ${
+          kind === "qr" ? "QR code" : "barcode"
+        } ${generated.length === 1 ? "page" : "pages"} using the current page layout`,
+        "success",
+      );
+      close();
+      return;
+    }
 
     const shapesToInsert = buildBulkPageShapes(
       kind,
@@ -412,20 +519,32 @@ function DialogBody() {
         return;
       }
 
-      const pages = buildBulkPrintPages(
-        kind,
-        selectedItems,
-        layout,
-        style,
-        artboard,
-      );
+      const pdfPages =
+        placement === "template"
+          ? activePage
+            ? buildBulkTemplatePages(activePage, selectedItems, kind).map(
+                (generated) => ({
+                  artboard: generated.artboard,
+                  shapes: generated.shapes,
+                }),
+              )
+            : []
+          : buildBulkPrintPages(
+              kind,
+              selectedItems,
+              layout,
+              style,
+              artboard,
+            );
+      if (pdfPages.length === 0) return;
+
       const filename = await exportPdfPagesFile(
         `${documentName} bulk ${kind === "qr" ? "qr-codes" : "barcodes"}`,
-        pages,
+        pdfPages,
       );
       pushToast(
-        `Downloaded ${filename} (${pages.length} ${
-          pages.length === 1 ? "page" : "pages"
+        `Downloaded ${filename} (${pdfPages.length} ${
+          pdfPages.length === 1 ? "page" : "pages"
         })`,
         "success",
       );
@@ -479,8 +598,8 @@ function DialogBody() {
               </h2>
               <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-500">
                 Turn CSV, TSV or one-value-per-line data into variable-data
-                labels, place a page on the canvas or export a multipage print
-                PDF.
+                labels. Reuse a manually placed template page, fill a sheet grid
+                or export a multipage print PDF.
               </p>
             </div>
           </div>
@@ -714,6 +833,7 @@ function DialogBody() {
                 )}
               </section>
 
+              {placement === "grid" && (
               <section className="rounded-xl border border-white/5 bg-white/[0.02] p-3.5">
                 <h3 className="mb-2.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
                   {kind === "qr" ? "QR code settings" : "Barcode settings"}
@@ -895,84 +1015,169 @@ function DialogBody() {
                   />
                 </div>
               </section>
+              )}
 
               <section className="rounded-xl border border-white/5 bg-white/[0.02] p-3.5">
                 <h3 className="mb-2.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
-                  Sheet layout
+                  Placement &amp; layout
                 </h3>
-                <p className="mb-2.5 text-[10px] leading-relaxed text-zinc-500">
-                  Page: {artboard.width} × {artboard.height} px. Margins and gaps
-                  are measured in pixels at 96 DPI.
-                </p>
 
-                <div className="grid grid-cols-3 gap-2">
-                  <NumberField
-                    label="Margin"
-                    ariaLabel="Page margin"
-                    value={margin}
-                    min={0}
-                    max={Math.floor(Math.min(artboard.width, artboard.height) / 2)}
-                    onChange={setMargin}
-                  />
-                  <NumberField
-                    label="Gap X"
-                    ariaLabel="Horizontal gap"
-                    value={gapX}
-                    min={0}
-                    max={4000}
-                    onChange={setGapX}
-                  />
-                  <NumberField
-                    label="Gap Y"
-                    ariaLabel="Vertical gap"
-                    value={gapY}
-                    min={0}
-                    max={4000}
-                    onChange={setGapY}
-                  />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPlacement("template")}
+                    aria-pressed={placement === "template"}
+                    className={`flex h-9 items-center justify-center gap-2 rounded-lg border text-xs font-medium transition-colors ${
+                      placement === "template"
+                        ? "border-[#ff6b57] bg-[#ff6b57]/15 text-[#ff9d8f]"
+                        : "border-white/5 bg-white/[0.02] text-zinc-400 hover:border-white/10 hover:bg-white/[0.06] hover:text-white"
+                    }`}
+                  >
+                    Template page
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPlacement("grid")}
+                    aria-pressed={placement === "grid"}
+                    className={`flex h-9 items-center justify-center gap-2 rounded-lg border text-xs font-medium transition-colors ${
+                      placement === "grid"
+                        ? "border-[#ff6b57] bg-[#ff6b57]/15 text-[#ff9d8f]"
+                        : "border-white/5 bg-white/[0.02] text-zinc-400 hover:border-white/10 hover:bg-white/[0.06] hover:text-white"
+                    }`}
+                  >
+                    Sheet grid
+                  </button>
                 </div>
 
-                <label className="mt-2.5 flex items-center gap-2 text-[11px] text-zinc-400">
-                  <input
-                    type="checkbox"
-                    checked={autoGrid}
-                    onChange={(event) => toggleAutoGrid(event.target.checked)}
-                    aria-label="Auto-fit grid"
-                    className="size-3.5 accent-[#ff6b57]"
-                  />
-                  Auto-fit columns &amp; rows
-                </label>
-
-                {!autoGrid && (
-                  <div className="mt-2.5 grid grid-cols-2 gap-2">
-                    <NumberField
-                      label="Columns"
-                      ariaLabel="Grid columns"
-                      value={columns}
-                      min={1}
-                      max={50}
-                      onChange={(value) => setColumns(Math.round(value))}
-                    />
-                    <NumberField
-                      label="Rows"
-                      ariaLabel="Grid rows"
-                      value={rows}
-                      min={1}
-                      max={50}
-                      onChange={(value) => setRows(Math.round(value))}
-                    />
-                  </div>
-                )}
-
-                <p className="mt-2.5 text-[10px] text-zinc-500">
-                  {layout.columns} × {layout.rows} grid · {layout.perPage}{" "}
-                  {layout.perPage === 1 ? "code" : "codes"} per page
+                <p className="mt-2 text-[10px] leading-relaxed text-zinc-500">
+                  {placement === "template"
+                    ? "Clones the current page for every data row, keeping its measurements, all layers and the placed code's exact position, size and style."
+                    : "Centers a grid of codes on each page. Margins and gaps are measured in pixels at 96 DPI."}
                 </p>
 
-                {layout.error && (
-                  <p role="alert" className="mt-1.5 text-[10px] text-red-300">
-                    {layout.error}
-                  </p>
+                {placement === "template" ? (
+                  <div className="mt-3 space-y-2">
+                    {templateShape ? (
+                      <>
+                        <div className="rounded-lg border border-emerald-400/15 bg-emerald-400/5 p-2.5 text-[10px] leading-relaxed text-emerald-200/90">
+                          <p className="font-medium text-emerald-200">
+                            Using {templateShapes.length} placed{" "}
+                            {kind === "qr" ? "QR code" : "barcode"}
+                            {templateShapes.length === 1 ? "" : "s"} on this
+                            page
+                          </p>
+                          <p className="mt-1 text-emerald-200/70">
+                            {templateShape.name} · x {Math.round(templateShape.x)},
+                            y {Math.round(templateShape.y)} ·{" "}
+                            {Math.round(templateShape.width)} ×{" "}
+                            {Math.round(templateShape.height)} px
+                            {templateBarcode
+                              ? ` · ${barcodeFormatOption(templateBarcode.format).label}`
+                              : templateQr
+                                ? ` · EC ${templateQr.errorCorrection}`
+                                : ""}
+                          </p>
+                          <p className="mt-1 text-emerald-200/70">
+                            Current page: {artboard.width} × {artboard.height}{" "}
+                            px. One page per data row, inserted after this page.
+                          </p>
+                        </div>
+                        {templateSlotsError && (
+                          <p
+                            role="alert"
+                            className="text-[10px] leading-relaxed text-red-300"
+                          >
+                            {templateSlotsError}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p
+                        role="alert"
+                        className="rounded-lg border border-amber-400/15 bg-amber-400/5 p-2.5 text-[10px] leading-relaxed text-amber-200/85"
+                      >
+                        Place a {kind === "qr" ? "QR code" : "barcode"} on the
+                        current page first, or switch to Sheet grid. The
+                        manually placed code supplies the template layout.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <p className="mt-2.5 text-[10px] text-zinc-500">
+                      Page: {artboard.width} × {artboard.height} px.
+                    </p>
+
+                    <div className="mt-2 grid grid-cols-3 gap-2">
+                      <NumberField
+                        label="Margin"
+                        ariaLabel="Page margin"
+                        value={margin}
+                        min={0}
+                        max={Math.floor(Math.min(artboard.width, artboard.height) / 2)}
+                        onChange={setMargin}
+                      />
+                      <NumberField
+                        label="Gap X"
+                        ariaLabel="Horizontal gap"
+                        value={gapX}
+                        min={0}
+                        max={4000}
+                        onChange={setGapX}
+                      />
+                      <NumberField
+                        label="Gap Y"
+                        ariaLabel="Vertical gap"
+                        value={gapY}
+                        min={0}
+                        max={4000}
+                        onChange={setGapY}
+                      />
+                    </div>
+
+                    <label className="mt-2.5 flex items-center gap-2 text-[11px] text-zinc-400">
+                      <input
+                        type="checkbox"
+                        checked={autoGrid}
+                        onChange={(event) => toggleAutoGrid(event.target.checked)}
+                        aria-label="Auto-fit grid"
+                        className="size-3.5 accent-[#ff6b57]"
+                      />
+                      Auto-fit columns &amp; rows
+                    </label>
+
+                    {!autoGrid && (
+                      <div className="mt-2.5 grid grid-cols-2 gap-2">
+                        <NumberField
+                          label="Columns"
+                          ariaLabel="Grid columns"
+                          value={columns}
+                          min={1}
+                          max={50}
+                          onChange={(value) => setColumns(Math.round(value))}
+                        />
+                        <NumberField
+                          label="Rows"
+                          ariaLabel="Grid rows"
+                          value={rows}
+                          min={1}
+                          max={50}
+                          onChange={(value) => setRows(Math.round(value))}
+                        />
+                      </div>
+                    )}
+
+                    <p className="mt-2.5 text-[10px] text-zinc-500">
+                      {layout.columns} × {layout.rows} grid · {layout.perPage}{" "}
+                      {layout.perPage === 1 ? "code" : "codes"} per page
+                    </p>
+
+                    {layout.error && (
+                      <p role="alert" className="mt-1.5 text-[10px] text-red-300">
+                        {layout.error}
+                      </p>
+                    )}
+                  </>
                 )}
               </section>
             </div>
@@ -1020,36 +1225,63 @@ function DialogBody() {
                       backgroundColor: artboard.background,
                     }}
                   >
-                    {pageItems.map((item, index) => {
-                      const column = index % layout.columns;
-                      const row = Math.floor(index / layout.columns);
-                      const x =
-                        layout.startX + column * layout.stepX;
-                      const y =
-                        layout.startY + row * layout.stepY;
-                      return (
-                        <PreviewCell
-                          key={`${item.rowNumber}-${index}`}
-                          item={item}
-                          kind={kind}
-                          style={style}
-                          artboard={artboard}
-                          x={x}
-                          y={y}
+                    {placement === "template" ? (
+                      templatePreviewSvg ? (
+                        <div
+                          className="absolute inset-0 [&_svg]:block [&_svg]:h-full [&_svg]:w-full"
+                          dangerouslySetInnerHTML={{
+                            __html: templatePreviewSvg,
+                          }}
                         />
-                      );
-                    })}
+                      ) : (
+                        <div
+                          className={`absolute inset-0 flex items-center justify-center p-4 text-center text-[10px] ${
+                            dataError ? "text-red-500" : "text-zinc-400"
+                          }`}
+                        >
+                          {dataError
+                            ? dataError
+                            : templateMissing
+                              ? `Place a ${
+                                  kind === "qr" ? "QR code" : "barcode"
+                                } on the current page to preview the template.`
+                              : items.length === 0
+                                ? "Paste or load data to preview the template pages."
+                                : "No valid rows to preview yet."}
+                        </div>
+                      )
+                    ) : (
+                      <>
+                        {pageItems.map((item, index) => {
+                          const column = index % layout.columns;
+                          const row = Math.floor(index / layout.columns);
+                          const x = layout.startX + column * layout.stepX;
+                          const y = layout.startY + row * layout.stepY;
+                          return (
+                            <PreviewCell
+                              key={`${item.rowNumber}-${index}`}
+                              item={item}
+                              kind={kind}
+                              style={style}
+                              artboard={artboard}
+                              x={x}
+                              y={y}
+                            />
+                          );
+                        })}
 
-                    {items.length === 0 && !dataError && (
-                      <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-[10px] text-zinc-400">
-                        Paste or load data to preview your print sheets.
-                      </div>
-                    )}
+                        {items.length === 0 && !dataError && (
+                          <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-[10px] text-zinc-400">
+                            Paste or load data to preview your print sheets.
+                          </div>
+                        )}
 
-                    {dataError && (
-                      <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-[10px] text-red-500">
-                        {dataError}
-                      </div>
+                        {dataError && (
+                          <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-[10px] text-red-500">
+                            {dataError}
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -1074,15 +1306,34 @@ function DialogBody() {
                   Output
                 </h3>
                 <ul className="space-y-1.5 text-[11px] leading-relaxed text-zinc-400">
-                  <li>
-                    <span className="text-zinc-200">Insert on canvas</span> adds
-                    the current page as grouped, editable vector code layers
-                    with one undo step.
-                  </li>
-                  <li>
-                    <span className="text-zinc-200">Download PDF</span> renders
-                    every page as true vector paths at the current page size.
-                  </li>
+                  {placement === "template" ? (
+                    <>
+                      <li>
+                        <span className="text-zinc-200">Generate pages</span>{" "}
+                        updates the current page with the first row and inserts
+                        one continuation page per remaining row, cloning every
+                        layer, the page size and the placed code&apos;s exact
+                        position, size and style in one undo step.
+                      </li>
+                      <li>
+                        <span className="text-zinc-200">Download PDF</span>{" "}
+                        exports one page per row using the same template layout.
+                      </li>
+                    </>
+                  ) : (
+                    <>
+                      <li>
+                        <span className="text-zinc-200">Insert on canvas</span>{" "}
+                        adds the current page as grouped, editable vector code
+                        layers with one undo step.
+                      </li>
+                      <li>
+                        <span className="text-zinc-200">Download PDF</span>{" "}
+                        renders every page as true vector paths at the current
+                        page size.
+                      </li>
+                    </>
+                  )}
                 </ul>
               </section>
             </div>
@@ -1091,13 +1342,21 @@ function DialogBody() {
 
         <div className="flex shrink-0 flex-col gap-3 border-t border-white/5 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[10px] leading-relaxed text-zinc-500">
-            {blocked && !busy
-              ? "Fix the issues above to generate codes."
-              : `${selectedItems.length} ${
-                  selectedItems.length === 1 ? "label" : "labels"
-                } ready · ${layout.perPage} per ${artboard.width} × ${
-                  artboard.height
-                } px page`}
+            {templateSlotsError && !busy
+              ? `Template page limit reached — PDF export still works, or reduce the rows to ${availableTemplatePages}.`
+              : blocked && !busy
+                ? "Fix the issues above to generate codes."
+                : placement === "template"
+                  ? `${selectedItems.length} ${
+                      selectedItems.length === 1 ? "label" : "labels"
+                    } ready · one page each · ${artboard.width} × ${
+                      artboard.height
+                    } px`
+                  : `${selectedItems.length} ${
+                      selectedItems.length === 1 ? "label" : "labels"
+                    } ready · ${layout.perPage} per ${artboard.width} × ${
+                      artboard.height
+                    } px page`}
           </p>
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
@@ -1125,13 +1384,17 @@ function DialogBody() {
             <button
               type="button"
               onClick={handleInsert}
-              disabled={blocked}
+              disabled={insertBlocked}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#ff7d69] to-[#f25843] px-3 text-[11px] font-semibold text-white shadow-lg shadow-[#ff6b57]/20 transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-40"
             >
               <Plus className="size-3.5" strokeWidth={2} />
-              {pageCount > 1
-                ? `Insert page ${safePage} (${pageItems.length})`
-                : `Insert ${pageItems.length} on canvas`}
+              {placement === "template"
+                ? `Generate ${pageCount} ${
+                    pageCount === 1 ? "page" : "pages"
+                  }`
+                : pageCount > 1
+                  ? `Insert page ${safePage} (${pageItems.length})`
+                  : `Insert ${pageItems.length} on canvas`}
             </button>
           </div>
         </div>

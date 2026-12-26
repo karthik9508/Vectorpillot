@@ -7,10 +7,12 @@
  */
 
 import { encodeBarcode, validateQrContent } from "./codes";
-import { createBarcodeShape, createQrShape } from "./factories";
+import { createBarcodeShape, createQrShape, newId } from "./factories";
 import type {
   Artboard,
   BarcodeFormat,
+  Group,
+  Page,
   QrErrorCorrection,
   QrModuleShape,
   Shape,
@@ -20,8 +22,11 @@ export const MAX_BULK_ROWS = 500;
 export const MAX_CODES_PER_PAGE = 400;
 export const MAX_GRID_COLUMNS = 50;
 export const MAX_GRID_ROWS = 50;
+/** Mirrors the document page limit in `store.ts` and `documents/model.ts`. */
+export const MAX_BULK_TEMPLATE_PAGES = 100;
 
 export type BulkCodeKind = "qr" | "barcode";
+export type BulkPlacementMode = "grid" | "template";
 export type BulkDelimiter = "," | "\t" | ";";
 
 export type BulkItem = {
@@ -71,6 +76,14 @@ export type BulkPrintPage = {
   artboard: Artboard;
   shapes: Shape[];
 };
+
+export type BulkTemplatePage = {
+  artboard: Artboard;
+  groups: Group[];
+  shapes: Shape[];
+};
+
+type BulkCodeShape = Extract<Shape, { type: "qr" | "barcode" }>;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
@@ -445,4 +458,75 @@ export function buildBulkPrintPages(
     artboard,
     shapes: buildBulkPageShapes(kind, items, pageIndex, layout, style),
   }));
+}
+
+/** Lists the visible code layers of `kind` placed on a template page. */
+export function getBulkTemplateCodeShapes(
+  page: Pick<Page, "shapes"> | null | undefined,
+  kind: BulkCodeKind,
+): BulkCodeShape[] {
+  if (!page) return [];
+  return page.shapes.filter(
+    (shape): shape is BulkCodeShape =>
+      shape.visible && shape.type === kind,
+  );
+}
+
+/**
+ * Clones a manually laid-out page for one data row. Every layer, group,
+ * artboard setting and the placed code's geometry/style stay identical; only
+ * the visible code layers of `kind` receive the row's resolved content.
+ */
+export function buildBulkTemplatePage(
+  templatePage: Pick<Page, "artboard" | "groups" | "shapes">,
+  item: BulkItem,
+  kind: BulkCodeKind,
+): BulkTemplatePage {
+  const groupIdMap = new Map<string, string>();
+  const groups = templatePage.groups.map((group) => {
+    const id = newId();
+    groupIdMap.set(group.id, id);
+    return { ...group, id };
+  });
+
+  const shapes = templatePage.shapes.map((source) => {
+    const clone = structuredClone(source);
+    clone.id = newId();
+    if (clone.groupId) {
+      const mapped = groupIdMap.get(clone.groupId);
+      if (mapped) clone.groupId = mapped;
+      else delete clone.groupId;
+    }
+    if (clone.visible && clone.type === "qr" && kind === "qr") {
+      clone.data = item.text;
+    } else if (
+      clone.visible &&
+      clone.type === "barcode" &&
+      kind === "barcode"
+    ) {
+      clone.data = item.text;
+    }
+    return clone;
+  });
+
+  return {
+    artboard: { ...templatePage.artboard },
+    groups,
+    shapes,
+  };
+}
+
+/**
+ * Builds one page per valid row from a manually placed template page. Returns
+ * an empty list when the template page has no visible code of `kind`.
+ */
+export function buildBulkTemplatePages(
+  templatePage: Pick<Page, "artboard" | "groups" | "shapes">,
+  items: BulkItem[],
+  kind: BulkCodeKind,
+): BulkTemplatePage[] {
+  if (getBulkTemplateCodeShapes(templatePage, kind).length === 0) return [];
+  return items
+    .filter((item) => !item.error)
+    .map((item) => buildBulkTemplatePage(templatePage, item, kind));
 }
