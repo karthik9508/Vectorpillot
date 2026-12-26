@@ -130,7 +130,10 @@ Postgres with row-level security.
 - Group rows in the layers panel expand to show members, carry a generated
   `Group N` name, and have one visibility toggle for the whole group
 - **Alignment**: a single layer aligns to the artboard; two or more layers align
-  to their combined bounds. Controls cover left/center/right and top/middle/bottom
+  to their combined bounds. Controls cover left/center/right and top/middle/bottom.
+  With layers selected, CorelDRAW-style shortcuts align them directly: `T` top,
+  `B` bottom, `C` horizontal center and `V` vertical center. With nothing
+  selected, `T`/`B`/`V` still switch to the Text, Barcode and Select tools
 - **Distribution**: with three or more layers selected, distribute them evenly
   horizontally or vertically while keeping the outer layers fixed
 - **Multi-selection resize**: the combined selection box scales every selected
@@ -748,6 +751,7 @@ scripts/
 | `0` / `1`              | Fit artboard / 100%             |
 | `+` / `-`              | Zoom in / out                   |
 | `Shift` + click        | Add/remove a layer from selection |
+| `T` / `B` / `C` / `V` | Align selection: top / bottom / center / vertical center |
 | `Ctrl/⌘ A`             | Select all layers               |
 | `Ctrl/⌘ C` / `X` / `V` | Copy / cut / paste layers       |
 | `Ctrl/⌘ D`             | Duplicate selection             |

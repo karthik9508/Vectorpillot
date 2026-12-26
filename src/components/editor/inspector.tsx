@@ -39,7 +39,11 @@ import {
   Ungroup,
   type LucideIcon,
 } from "lucide-react";
-import type { AlignMode, DistributeAxis } from "@/lib/editor/arrange";
+import {
+  ALIGN_SHORTCUT_LABELS,
+  type AlignMode,
+  type DistributeAxis,
+} from "@/lib/editor/arrange";
 import {
   BARCODE_FORMATS,
   QR_ERROR_CORRECTION_OPTIONS,
@@ -125,6 +129,7 @@ const SHORTCUTS: [string, string][] = [
   ["Enter", "Finish pen path"],
   ["Space", "Pan canvas"],
   ["Shift-click", "Add to selection"],
+  ["T / B / C / V", "Align selected: top / bottom / center / middle"],
   ["Ctrl/⌘ G", "Group selection"],
   ["Ctrl/⌘ ⇧ G", "Ungroup selection"],
   ["Ctrl/⌘ C / X / V", "Copy, cut, paste"],
@@ -503,14 +508,18 @@ function AlignControls({
     <div className="grid grid-cols-6 gap-1">
       {ALIGN_CONTROLS.map((control) => {
         const Icon = control.icon;
+        const shortcut = ALIGN_SHORTCUT_LABELS[control.mode];
+        const label = shortcut
+          ? `${control.label} (${shortcut})`
+          : control.label;
 
         return (
           <button
             key={control.mode}
             type="button"
             onClick={() => onAlign(control.mode)}
-            title={control.label}
-            aria-label={control.label}
+            title={label}
+            aria-label={label}
             className="grid h-8 place-items-center rounded-lg border border-white/5 bg-white/[0.02] text-zinc-400 transition-colors hover:border-white/10 hover:bg-white/[0.07] hover:text-white"
           >
             <Icon className="size-4" strokeWidth={1.75} />

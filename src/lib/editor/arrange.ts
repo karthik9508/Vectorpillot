@@ -23,6 +23,25 @@ export type AlignMode =
   | "vcenter"
   | "bottom";
 
+/**
+ * CorelDRAW-style alignment shortcut keys. They apply to the current selection
+ * (to the page for a single layer, or to the combined bounds for several).
+ */
+export const ALIGN_SHORTCUT_KEY_TO_MODE: Record<string, AlignMode> = {
+  t: "top",
+  b: "bottom",
+  c: "hcenter",
+  v: "vcenter",
+};
+
+/** Uppercase key labels shown in align-button tooltips and shortcut lists. */
+export const ALIGN_SHORTCUT_LABELS: Partial<Record<AlignMode, string>> = {
+  top: "T",
+  bottom: "B",
+  hcenter: "C",
+  vcenter: "V",
+};
+
 export type DistributeAxis = "horizontal" | "vertical";
 
 export type ShapePatchEntry = {

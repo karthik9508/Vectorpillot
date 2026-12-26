@@ -173,7 +173,10 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   lives in `context-menu.tsx` and is driven by `src/lib/ui/context-menu.ts`;
   clipboard/duplicate/z-order actions are store methods so shortcuts
   (`Ctrl/⌘ C/X/V/D/A`, `[`/`]`) and menu items stay in sync. The internal
-  clipboard is never saved into documents.
+  clipboard is never saved into documents. CorelDRAW-style alignment shortcuts
+  (`T` top, `B` bottom, `C` horizontal center, `V` vertical center) apply to the
+  current selection before tool letters; with nothing selected, `T`/`B`/`V`
+  still switch tools.
 - Workspace theme (dark/grey/light) and the size unit (px/mm/cm/in) are editor
   preferences stored in `localStorage`; they must never be saved into documents
   or exports. The unit drives the on-canvas size badges (shown while drawing a

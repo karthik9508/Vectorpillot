@@ -8,6 +8,7 @@ import {
   hasUnsavedChanges,
   saveCurrentDocument,
 } from "@/lib/documents/actions";
+import { ALIGN_SHORTCUT_KEY_TO_MODE } from "@/lib/editor/arrange";
 import { initCustomFonts, useFontStore } from "@/lib/editor/fonts";
 import { useEditorStore } from "@/lib/editor/store";
 import { useContextMenuStore } from "@/lib/ui/context-menu";
@@ -240,6 +241,21 @@ function useEditorShortcuts() {
       }
 
       if (mod) return;
+
+      // Alignment shortcuts take precedence over tool letters while layers are
+      // selected (T/B/V still switch tools with nothing selected; C is align only).
+      if (
+        state.selectedIds.length > 0 &&
+        !event.altKey &&
+        Object.prototype.hasOwnProperty.call(ALIGN_SHORTCUT_KEY_TO_MODE, key)
+      ) {
+        const mode = ALIGN_SHORTCUT_KEY_TO_MODE[key];
+        if (mode) {
+          event.preventDefault();
+          state.alignSelected(mode);
+          return;
+        }
+      }
 
       switch (key) {
         case "v":
