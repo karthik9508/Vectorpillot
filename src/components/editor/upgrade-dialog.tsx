@@ -212,24 +212,42 @@ function UpgradeDialogBody() {
         !order.keyId ||
         typeof order.amount !== "number"
       ) {
-        if (order?.code === "invalid_coupon") {
+        if (
+          order?.code === "invalid_coupon" ||
+          order?.code === "coupon_limit_reached" ||
+          order?.code === "coupon_already_redeemed" ||
+          order?.code === "coupon_unavailable"
+        ) {
           setAppliedCoupon(null);
-          setCouponError("That coupon code isn't valid.");
+          setCouponError(
+            order.error ?? "That coupon code could not be applied.",
+          );
         }
         throw new Error(order?.error ?? "Checkout could not be started.");
-      }
-
-      const loaded = await loadRazorpayCheckout();
-      if (!loaded || !window.Razorpay) {
-        throw new Error(
-          "The payment checkout could not be loaded. Check your connection and try again.",
-        );
       }
 
       const couponPercent =
         typeof order.couponPercent === "number" && order.couponPercent > 0
           ? order.couponPercent
           : null;
+      const orderId = order.orderId;
+      const releaseCouponReservation = () => {
+        if (!couponPercent) return;
+        void fetch("/api/billing/coupon/release", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ orderId }),
+        }).catch(() => {});
+      };
+
+      const loaded = await loadRazorpayCheckout();
+      if (!loaded || !window.Razorpay) {
+        releaseCouponReservation();
+        throw new Error(
+          "The payment checkout could not be loaded. Check your connection and try again.",
+        );
+      }
+
       const checkout = new window.Razorpay({
         key: order.keyId,
         amount: order.amount,
@@ -238,7 +256,7 @@ function UpgradeDialogBody() {
         description: `Pro ${chosen} · ${formatInr(order.amount / 100)}${chosenUnit}${
           couponPercent ? ` (${couponPercent}% off)` : ""
         }`,
-        order_id: order.orderId,
+        order_id: orderId,
         prefill: {
           name: order.name ?? "",
           email: order.email ?? "",
@@ -250,11 +268,13 @@ function UpgradeDialogBody() {
         },
         modal: {
           ondismiss: () => {
+            releaseCouponReservation();
             setPhase((current) => (current === "opening" ? "idle" : current));
           },
         },
       });
       checkout.on("payment.failed", () => {
+        releaseCouponReservation();
         setPhase("idle");
         pushToast(
           "Payment failed. No charge was made — you can try again.",

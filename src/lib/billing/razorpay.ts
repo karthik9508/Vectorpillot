@@ -6,6 +6,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   expectedOrderAmount,
+  parseStoredCouponPercent,
   quoteWithCouponPercent,
 } from "./coupons";
 import { type BillingInterval } from "./plans";
@@ -192,6 +193,8 @@ export type VerifiedPayment = {
   interval: BillingInterval;
   amount: number;
   currency: string;
+  /** Applied coupon percentage from the order notes, or 0 without a coupon. */
+  couponPercent: number;
 };
 
 function isBillingIntervalValue(value: unknown): value is BillingInterval {
@@ -227,8 +230,10 @@ export async function verifyOrderPayment(
     : null;
   if (!userId || !interval) return null;
 
+  const couponPercent = parseStoredCouponPercent(notes.coupon_percent);
   const expectedAmount = expectedOrderAmount(interval, notes.coupon_percent);
   if (
+    couponPercent === null ||
     expectedAmount === null ||
     order.amount !== expectedAmount ||
     payment.amount !== expectedAmount
@@ -243,5 +248,6 @@ export async function verifyOrderPayment(
     interval,
     amount: payment.amount,
     currency: payment.currency,
+    couponPercent,
   };
 }

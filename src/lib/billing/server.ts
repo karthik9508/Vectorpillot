@@ -5,6 +5,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { confirmCouponRedemption } from "./coupon-redemptions";
 import {
   BILLING_PRICING,
   FREE_MONTHLY_DESIGN_LIMIT,
@@ -13,25 +14,9 @@ import {
   type BillingStatus,
 } from "./plans";
 import { readRazorpayKeys, type VerifiedPayment } from "./razorpay";
+import { isMissingBillingSchema } from "./schema";
 
-export const NO_STORE_HEADERS = {
-  "Cache-Control": "private, no-store",
-} as const;
-
-const MISSING_SCHEMA_CODES = new Set([
-  "42P01", // undefined_table
-  "42703", // undefined_column
-  "42883", // undefined_function
-  "PGRST202", // function not found in schema cache
-  "PGRST204", // column not found in schema cache
-  "PGRST205", // table not found in schema cache
-]);
-
-export function isMissingBillingSchema(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const code = (error as { code?: unknown }).code;
-  return typeof code === "string" && MISSING_SCHEMA_CODES.has(code);
-}
+export { NO_STORE_HEADERS } from "./schema";
 
 export function arePaymentsConfigured(): boolean {
   return Boolean(readRazorpayKeys() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim());
@@ -218,17 +203,39 @@ export async function transferDesignExportKey(
 
 export type ActivationOutcome =
   | { ok: true; status: "activated" | "already_processed"; expiresAt: string | null }
-  | { ok: false; reason: "not_configured" | "schema_missing" | "failed" };
+  | {
+      ok: false;
+      reason:
+        | "not_configured"
+        | "schema_missing"
+        | "coupon_rejected"
+        | "failed";
+    };
 
 /**
  * Activates or extends Pro for a payment that has already been verified with
  * Razorpay. Uses the service-role RPC so it is idempotent per payment id.
+ * Coupon orders must also have a confirmed reservation in migration 0004.
  */
 export async function activateVerifiedPayment(
   payment: VerifiedPayment,
 ): Promise<ActivationOutcome> {
   const admin = createSupabaseAdminClient();
   if (!admin) return { ok: false, reason: "not_configured" };
+
+  if (payment.couponPercent > 0) {
+    const confirmed = await confirmCouponRedemption(
+      payment.orderId,
+      payment.userId,
+      payment.paymentId,
+    );
+    if (!confirmed.ok) {
+      if (confirmed.reason === "rejected") {
+        return { ok: false, reason: "coupon_rejected" };
+      }
+      return { ok: false, reason: confirmed.reason };
+    }
+  }
 
   const { data, error } = await admin.rpc("activate_pro_subscription", {
     p_user_id: payment.userId,

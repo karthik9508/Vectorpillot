@@ -346,9 +346,11 @@ Postgres with row-level security.
   `BILLING_COUPONS` env variable (comma-separated `CODE:PERCENT` entries, 1–99).
   The upgrade dialog has a neutral coupon field, and `POST /api/billing/coupon`
   plus `POST /api/billing/checkout` validate codes server-side without exposing
-  them in the page or client bundle. The applied percentage is stored in the
-  Razorpay order notes and re-checked by `/api/billing/verify` and the webhook
-  against the discounted amount
+  them in the page or client bundle. Each code is capped at **50 distinct
+  accounts** through `0004_vectorpilot_coupon_redemptions.sql`: checkout reserves
+  a slot, verification confirms it, and dismissed/failed checkouts release it.
+  The applied percentage is stored in the Razorpay order notes and re-checked by
+  `/api/billing/verify` and the webhook against the discounted amount
 
 ### SEO & discoverability
 
@@ -435,12 +437,15 @@ is applied, the same page list is stored inside the `artboard` JSONB as
 
 1. Create a project at [supabase.com](https://supabase.com).
 2. Apply the database migrations in `supabase/migrations/` in order
-   (`0001_vectorpilot_documents.sql`, then `0002_vectorpilot_pages.sql`, then
-   `0003_vectorpilot_billing.sql`): paste them into the Supabase **SQL Editor**
-   and run them, or use the Supabase CLI with `supabase db push`. Multi-page
-   saves also have a JSONB fallback, but applying `0002` stores pages in the
-   dedicated `pages` column. `0003` adds subscriptions, design export usage,
-   payment receipts and the billing RPCs (including the Free export cap).
+   (`0001_vectorpilot_documents.sql`, `0002_vectorpilot_pages.sql`,
+   `0003_vectorpilot_billing.sql`, then
+   `0004_vectorpilot_coupon_redemptions.sql`): paste them into the Supabase
+   **SQL Editor** and run them, or use the Supabase CLI with
+   `supabase db push`. Multi-page saves also have a JSONB fallback, but applying
+   `0002` stores pages in the dedicated `pages` column. `0003` adds
+   subscriptions, design export usage, payment receipts and the billing RPCs
+   (including the Free export cap). `0004` adds private coupon reservations with
+   the 50-user cap.
 3. Copy `.env.example` to `.env.local` and add the values from **Project
    Settings → API**: `NEXT_PUBLIC_SUPABASE_URL` and
    `NEXT_PUBLIC_SUPABASE_ANON_KEY` (the anon or publishable key;
@@ -548,6 +553,14 @@ RAZORPAY_WEBHOOK_SECRET=...
 # BILLING_COUPONS=PRIVATE_CODE:25
 ```
 
+Private coupons are capped at **50 distinct accounts per code** by default. The
+server reserves a slot atomically when a discounted Razorpay order is created,
+confirms it on payment verification (or webhook) and releases it if checkout is
+dismissed or fails; pending reservations expire after 24 hours. This requires
+migration `0004_vectorpilot_coupon_redemptions.sql`; without it coupon checkout
+reports that coupon redemptions are temporarily unavailable while normal
+full-price checkout keeps working.
+
 The webhook URL is `https://<your-domain>/api/billing/webhook`. Without Razorpay
 keys the studio still runs with the Free plan cap (once migration `0003` is
 applied) and the upgrade dialog explains that online payments are not configured.
@@ -628,6 +641,7 @@ npm run lint    # ESLint flat config
 | `POST`   | `/api/billing/export` | ✅   | Authorize an export and count a distinct design (Free cap) |
 | `POST`   | `/api/billing/transfer-key` | ✅ | Move draft export usage to a saved document |
 | `POST`   | `/api/billing/coupon` | ✅   | Validate a private coupon and preview discounted plan prices |
+| `POST`   | `/api/billing/coupon/release` | ✅ | Release an unpaid coupon reservation on checkout close/failure |
 | `POST`   | `/api/billing/checkout` | ✅ | Create a Razorpay order for Pro monthly/yearly (optional coupon) |
 | `POST`   | `/api/billing/verify` | ✅   | Verify checkout signature + payment and activate/extend Pro |
 | `POST`   | `/api/billing/webhook` | signed | Optional Razorpay `payment.captured` webhook |
@@ -715,6 +729,9 @@ src/lib/auth/
 src/lib/billing/
   plans.ts                          Free/Pro pricing, limits, usage types and formatters
   server.ts                         Plan status, export quota RPCs and Pro activation
+  coupons.ts                        Server-only coupon config, hashing and discount quotes
+  coupon-redemptions.ts             Atomic 50-user coupon reservation/confirmation RPCs
+  schema.ts                         Shared no-store headers + missing-schema detection
   razorpay.ts                       Server-only Razorpay Orders client + signature verification
   actions.ts                        Client export gating + draft-key transfer
   checkout.ts                       Lazy Razorpay Checkout browser script loader
@@ -741,6 +758,7 @@ supabase/migrations/
   0001_vectorpilot_documents.sql    documents table + RLS policies
   0002_vectorpilot_pages.sql        optional JSONB pages column for multi-page documents
   0003_vectorpilot_billing.sql      subscriptions, design_exports, payments + quota/activation RPCs
+  0004_vectorpilot_coupon_redemptions.sql  private coupon reservations + 50-user cap RPCs
 scripts/
   import-local-documents.mjs        Legacy .data JSON → Supabase import
 ```

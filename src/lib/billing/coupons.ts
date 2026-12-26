@@ -31,6 +31,13 @@ export type CouponPriceQuote = {
   amount: number;
   /** Applied percentage, or 0 when no coupon is used. */
   couponPercent: number;
+  /** Stable SHA-256 identifier for the applied coupon, or null without one. */
+  couponKey: string | null;
+};
+
+export type ResolvedCoupon = {
+  key: string;
+  percent: number;
 };
 
 function normalizeCouponCode(value: unknown): string {
@@ -44,11 +51,11 @@ function hashCode(code: string): Buffer {
   return createHash("sha256").update(code, "utf8").digest();
 }
 
-function loadCoupons(): { hash: Buffer; percent: number }[] {
+function loadCoupons(): { hash: Buffer; key: string; percent: number }[] {
   const raw = process.env.BILLING_COUPONS?.trim() ?? "";
   if (!raw) return [];
 
-  const coupons: { hash: Buffer; percent: number }[] = [];
+  const coupons: { hash: Buffer; key: string; percent: number }[] = [];
   for (const part of raw.split(/[,;\n]+/)) {
     const entry = part.trim();
     if (!entry) continue;
@@ -62,7 +69,8 @@ function loadCoupons(): { hash: Buffer; percent: number }[] {
     const percent = Number.parseInt(percentText, 10);
     if (!Number.isInteger(percent) || percent < 1 || percent > 99) continue;
 
-    coupons.push({ hash: hashCode(code), percent });
+    const hash = hashCode(code);
+    coupons.push({ hash, key: hash.toString("hex"), percent });
     if (coupons.length >= MAX_COUPONS) break;
   }
   return coupons;
@@ -74,16 +82,16 @@ export function hasCouponInput(value: unknown): boolean {
   return true;
 }
 
-/** Returns the configured discount percentage for a code, or null if invalid. */
-export function resolveCouponPercent(value: unknown): number | null {
+/** Resolves a valid coupon code to its config percentage and stable key. */
+export function resolveCoupon(value: unknown): ResolvedCoupon | null {
   const code = normalizeCouponCode(value);
   if (!code) return null;
 
   const candidateHash = hashCode(code);
-  let match: number | null = null;
+  let match: ResolvedCoupon | null = null;
   for (const coupon of loadCoupons()) {
     if (timingSafeEqual(coupon.hash, candidateHash) && match === null) {
-      match = coupon.percent;
+      match = { key: coupon.key, percent: coupon.percent };
     }
   }
   return match;
@@ -92,6 +100,7 @@ export function resolveCouponPercent(value: unknown): number | null {
 export function quoteWithCouponPercent(
   interval: BillingInterval,
   couponPercent: number,
+  couponKey: string | null = null,
 ): CouponPriceQuote {
   const originalAmount = priceInPaise(interval);
   const percent =
@@ -108,6 +117,7 @@ export function quoteWithCouponPercent(
     discountAmount,
     amount: Math.max(1, amount),
     couponPercent: percent,
+    couponKey: percent > 0 ? couponKey : null,
   };
 }
 
@@ -120,27 +130,21 @@ export function quoteProOrder(
   rawCoupon: unknown,
 ): CouponPriceQuote | null {
   if (!hasCouponInput(rawCoupon)) {
-    return quoteWithCouponPercent(interval, 0);
+    return quoteWithCouponPercent(interval, 0, null);
   }
-  const percent = resolveCouponPercent(rawCoupon);
-  if (percent === null) return null;
-  return quoteWithCouponPercent(interval, percent);
+  const resolved = resolveCoupon(rawCoupon);
+  if (!resolved) return null;
+  return quoteWithCouponPercent(interval, resolved.percent, resolved.key);
 }
 
-/**
- * Recomputes the expected amount for a stored Razorpay order from its interval
- * and optional `coupon_percent` note. Returns null for malformed values.
- */
-export function expectedOrderAmount(
-  interval: BillingInterval,
-  rawCouponPercent: unknown,
-): number | null {
+/** Parses the `coupon_percent` note stored on a Razorpay order. */
+export function parseStoredCouponPercent(rawCouponPercent: unknown): number | null {
   if (
     rawCouponPercent === undefined ||
     rawCouponPercent === null ||
     rawCouponPercent === ""
   ) {
-    return priceInPaise(interval);
+    return 0;
   }
 
   let percent: number;
@@ -156,6 +160,19 @@ export function expectedOrderAmount(
   }
 
   if (!Number.isInteger(percent) || percent < 1 || percent > 99) return null;
+  return percent;
+}
+
+/**
+ * Recomputes the expected amount for a stored Razorpay order from its interval
+ * and optional `coupon_percent` note. Returns null for malformed values.
+ */
+export function expectedOrderAmount(
+  interval: BillingInterval,
+  rawCouponPercent: unknown,
+): number | null {
+  const percent = parseStoredCouponPercent(rawCouponPercent);
+  if (percent === null) return null;
   return quoteWithCouponPercent(interval, percent).amount;
 }
 

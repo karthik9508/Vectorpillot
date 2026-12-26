@@ -99,6 +99,15 @@ export async function POST(request: Request) {
           { status: 503, headers: NO_STORE_HEADERS },
         );
       }
+      if (outcome.reason === "coupon_rejected") {
+        return Response.json(
+          {
+            error:
+              "This coupon payment could not be matched to an available coupon reservation. Contact support with your payment id.",
+          },
+          { status: 400, headers: NO_STORE_HEADERS },
+        );
+      }
       return Response.json(
         {
           error:

@@ -59,7 +59,7 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 | `/api/documents`, `/api/documents/[id]` | signed in | List/save and load/delete |
 | `/api/ai/status`, `/api/ai/plan` | signed in | Planner status and plan generation |
 | `/api/billing/status`, `/api/billing/export`, `/api/billing/transfer-key` | signed in | Plan status, Free export quota, draft-key transfer |
-| `/api/billing/coupon` | signed in | Server-side private coupon validation and discount preview |
+| `/api/billing/coupon`, `/api/billing/coupon/release` | signed in | Private coupon validation/discount preview and unpaid reservation release |
 | `/api/billing/checkout`, `/api/billing/verify` | signed in | Razorpay order creation (optional coupon) and payment verification |
 | `/api/billing/webhook` | signed | Optional Razorpay payment activation webhook |
 | `/api/health` | public | Request-time health check |
@@ -112,6 +112,15 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   Pro. Until this migration is applied, billing status reports `billingReady:
   false` and exports fail open so the studio keeps working; apply it to enforce
   the quota.
+- `supabase/migrations/0004_vectorpilot_coupon_redemptions.sql` adds
+  `public.coupon_redemptions` and the service-role-only `security definer` RPCs
+  `coupon_redemption_status`, `reserve_coupon_redemption`,
+  `confirm_coupon_redemption` and `release_coupon_redemption`. Coupon checkout
+  reserves one of 50 distinct-account slots per coupon before returning a
+  discounted Razorpay order, confirmation happens before Pro activation, and
+  unpaid reservations are released on checkout dismiss/failure or expire after
+  24 hours. If this migration is not applied, coupon validation/checkout fails
+  closed with `coupon_unavailable` while full-price checkout still works.
 - `SUPABASE_SERVICE_ROLE_KEY` is server-only and used by
   `scripts/import-local-documents.mjs` and the billing routes (Pro activation).
   Never expose it to browser code.
@@ -338,9 +347,12 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   validate codes on the server in `/api/billing/coupon` and
   `/api/billing/checkout`, compute discounted paise server-side, record
   `coupon_percent` in Razorpay order notes, and have `verifyOrderPayment()`
-  re-check the discounted order/payment amount. Never add real coupon codes to
-  source, docs, `.env.example`, `NEXT_PUBLIC_*` variables or public pages; the
-  upgrade dialog only shows a neutral coupon input and applied discount.
+  re-check the discounted order/payment amount. Coupons are capped at 50
+  distinct accounts per code (`MAX_COUPON_REDEMPTIONS` in
+  `coupon-redemptions.ts` + migration `0004`); never enforce or trust limits from
+  the client. Never add real coupon codes to source, docs, `.env.example`,
+  `NEXT_PUBLIC_*` variables or public pages; the upgrade dialog only shows a
+  neutral coupon input and applied discount.
 - Billing UI: landing pricing section (`src/app/page.tsx`), plan badge/usage in
   `user-menu.tsx` and the Download menu (`document-actions.tsx`), and
   `upgrade-dialog.tsx` for plan selection + Razorpay Checkout. `/editor?upgrade=monthly|yearly`
