@@ -187,14 +187,11 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   (`T` top, `B` bottom, `C` horizontal center, `V` vertical center) apply to the
   current selection before tool letters; with nothing selected, `T`/`B`/`V`
   still switch tools.
-- Workspace theme (dark/grey/light), the size unit (px/mm/cm/in) and the
-  palette defaults (`drawFill`, `drawStroke`, `drawStrokeWidth`) are editor
-  preferences stored in `localStorage`; they must never be saved as document
-  metadata or exported. The unit drives the on-canvas size badges (shown while
-  drawing a shape and for the current selection), the inspector layout fields,
-  the status bar readouts and the page setup dialog's initial unit. The palette
-  defaults drive new shapes/tools and common-design inserts; the chosen colors
-  are stored as ordinary shape colors in the document.
+- Workspace theme (dark/grey/light) and the size unit (px/mm/cm/in) are editor
+  preferences stored in `localStorage`; they must never be saved into documents
+  or exports. The unit drives the on-canvas size badges (shown while drawing a
+  shape and for the current selection), the inspector layout fields, the status
+  bar readouts and the page setup dialog's initial unit.
 - Default colour swatches live in `src/lib/editor/color-palette.ts` and render
   through `src/components/editor/color-swatches.tsx` on every colour field. They
   are UI presets only: clicking one stores an ordinary lowercase hex colour in
@@ -274,23 +271,15 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   the tool rail's **Common design** flyout (`tool-rail.tsx`). Presets are filled
   24×24 SVG icon paths parsed into ordinary closed Bézier `PathShape` layers
   (one per contour, grouped together when a preset has several contours),
-  centered on the artboard and inserted in one undo step. The flyout includes a
-  shared **Palette** (`src/lib/editor/paint.ts`) with Fill/Stroke targets,
-  color inputs and default swatches (`ColorSwatches`). The palette recolors
-  every matching selected layer in one checkpoint (bumping zero-width strokes to
-  `DEFAULT_STROKE_WIDTH` so the stroke is visible) and updates the editor's
-  default fill/stroke in `store.ts` (`drawFill`, `drawStroke`,
-  `drawStrokeWidth`, persisted in localStorage as editor preferences). Common
-  designs and all canvas drawing tools (rect, ellipse, polygon, star, line,
-  pen, pencil, text and draft previews) read those defaults from the store, so
-  choosing a palette color also controls new shapes and tools; grouped common
-  presets stay recolorable through the palette or the multi-selection **Color**
-  section in `inspector.tsx`. Keep presets as regular `path` shapes rather than
-  new shape types or bitmaps so canvas, exports, PDF and document sanitization
-  stay shared; adding a preset only needs its path data in that module. The
-  parser supports `M/L/H/V/C/S/Q/T/Z` (absolute and relative), not arcs.
-  Ellipse, polygon and star share the tool rail's **Shape** flyout
-  (`BASIC_SHAPE_TOOLS` / `ToolFlyoutButton`) while Rectangle and Text stay
+  centered on the artboard and inserted in one undo step. The flyout contains
+  only the preset picker (no palette controls); presets insert with the default
+  fill and stroke from `common-shapes.ts` and stay recolorable afterwards through
+  the inspector's **Appearance**/**Color** controls. Keep presets as regular
+  `path` shapes rather than new shape types or bitmaps so canvas, exports, PDF
+  and document sanitization stay shared; adding a preset only needs its path
+  data in that module. The parser supports `M/L/H/V/C/S/Q/T/Z` (absolute and
+  relative), not arcs. Ellipse, polygon and star share the tool rail's **Shape**
+  flyout (`BASIC_SHAPE_TOOLS` / `ToolFlyoutButton`) while Rectangle and Text stay
   individual rail buttons.
 - `PathShape.holes` holds optional inner contour loops (used for transparent
   cut-outs in traces) rendered with the even-odd fill rule. When touching path

@@ -10,8 +10,7 @@ import {
   type DistributeAxis,
   type ShapePatchEntry,
 } from "./arrange";
-import { normalizeSwatchHex } from "./color-palette";
-import { DEFAULT_STROKE_WIDTH, newId } from "./factories";
+import { newId } from "./factories";
 import {
   clamp,
   geometryPatch,
@@ -26,14 +25,6 @@ import {
   UNIT_STORAGE_KEY,
   type Unit,
 } from "./page-presets";
-import {
-  DEFAULT_DRAW_FILL,
-  DEFAULT_DRAW_STROKE,
-  DEFAULT_DRAW_STROKE_WIDTH,
-  DRAW_FILL_STORAGE_KEY,
-  DRAW_STROKE_STORAGE_KEY,
-  DRAW_STROKE_WIDTH_STORAGE_KEY,
-} from "./paint";
 import type {
   Artboard,
   DocumentSnapshot,
@@ -91,10 +82,6 @@ export type EditorState = {
   canvasTheme: CanvasTheme;
   /** Display unit for sizes and coordinates; an editor preference only. */
   unit: Unit;
-  /** Default fill/stroke used by drawing tools and inserted vector presets. */
-  drawFill: string;
-  drawStroke: string;
-  drawStrokeWidth: number;
   past: DocumentSnapshot[];
   future: DocumentSnapshot[];
   /** Internal copy buffer for shapes (never saved into documents). */
@@ -156,8 +143,6 @@ export type EditorState = {
   toggleSnapping: () => void;
   setCanvasTheme: (theme: CanvasTheme) => void;
   setUnit: (unit: Unit) => void;
-  setDrawFill: (fill: string) => void;
-  setDrawStroke: (stroke: string, strokeWidth?: number) => void;
 
   checkpoint: () => void;
   /**
@@ -551,9 +536,6 @@ export const useEditorStore = create<EditorState>()((rawSet, get) => {
     snapping: true,
     canvasTheme: "dark",
     unit: "px",
-    drawFill: DEFAULT_DRAW_FILL,
-    drawStroke: DEFAULT_DRAW_STROKE,
-    drawStrokeWidth: DEFAULT_DRAW_STROKE_WIDTH,
     past: [],
     future: [],
     clipboard: null,
@@ -1183,35 +1165,6 @@ export const useEditorStore = create<EditorState>()((rawSet, get) => {
 
       if (typeof window !== "undefined") {
         window.localStorage.setItem(UNIT_STORAGE_KEY, unit);
-      }
-    },
-
-    setDrawFill: (fill) => {
-      const color = normalizeSwatchHex(fill);
-      if (!color) return;
-
-      set({ drawFill: color });
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(DRAW_FILL_STORAGE_KEY, color);
-      }
-    },
-
-    setDrawStroke: (stroke, strokeWidth) => {
-      const color = normalizeSwatchHex(stroke);
-      if (!color) return;
-
-      const nextWidth =
-        strokeWidth !== undefined && Number.isFinite(strokeWidth)
-          ? Math.max(0, strokeWidth)
-          : Math.max(get().drawStrokeWidth, DEFAULT_STROKE_WIDTH);
-
-      set({ drawStroke: color, drawStrokeWidth: nextWidth });
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(DRAW_STROKE_STORAGE_KEY, color);
-        window.localStorage.setItem(
-          DRAW_STROKE_WIDTH_STORAGE_KEY,
-          String(nextWidth),
-        );
       }
     },
 

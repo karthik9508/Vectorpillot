@@ -24,16 +24,10 @@ import {
   COMMON_DESIGN_PRESETS,
   type CommonDesignPreset,
 } from "@/lib/editor/common-shapes";
-import {
-  palettePatch,
-  paletteTargets,
-  type PaletteTarget,
-} from "@/lib/editor/paint";
 import { useEditorStore } from "@/lib/editor/store";
 import type { Tool } from "@/lib/editor/types";
 import { useUiStore } from "@/lib/ui/store";
 import { useToastStore } from "@/lib/ui/toast";
-import { ColorSwatches } from "./color-swatches";
 
 type ToolItem = {
   tool: Tool;
@@ -297,26 +291,16 @@ function ToolFlyoutButton({
 /** Filled 24×24 preview for a Common design preset. */
 function CommonDesignPreview({
   preset,
-  fill,
-  stroke,
-  strokeWidth,
   className,
 }: {
   preset: CommonDesignPreset;
-  fill: string;
-  stroke: string;
-  strokeWidth: number;
   className?: string;
 }) {
-  const hasStroke = strokeWidth > 0;
-
   return (
     <svg
       viewBox="0 0 24 24"
-      fill={fill}
-      stroke={hasStroke ? stroke : "none"}
-      strokeWidth={hasStroke ? Math.max(0.9, strokeWidth * 0.5) : 0}
-      strokeLinejoin="round"
+      fill="currentColor"
+      stroke="none"
       aria-hidden="true"
       className={className}
     >
@@ -339,11 +323,7 @@ function uniqueLayerName(taken: Set<string>, base: string): string {
 /** Rail button that opens the Common design picker and inserts vector presets. */
 function CommonDesignFlyoutButton() {
   const pushToast = useToastStore((state) => state.push);
-  const drawFill = useEditorStore((state) => state.drawFill);
-  const drawStroke = useEditorStore((state) => state.drawStroke);
-  const drawStrokeWidth = useEditorStore((state) => state.drawStrokeWidth);
   const [open, setOpen] = useState(false);
-  const [target, setTarget] = useState<PaletteTarget>("fill");
   const ref = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -365,33 +345,6 @@ function CommonDesignFlyoutButton() {
     };
   }, [open]);
 
-  const activeColor = target === "fill" ? drawFill : drawStroke;
-
-  const applyPaletteColor = (color: string, checkpointFirst: boolean) => {
-    const state = useEditorStore.getState();
-    const targets = paletteTargets(state.shapes, state.selectedIds, target);
-    if (checkpointFirst && targets.length > 0) state.checkpoint();
-
-    if (target === "fill") state.setDrawFill(color);
-    else state.setDrawStroke(color);
-
-    if (targets.length > 0) {
-      state.updateShapes(
-        targets.map((shape) => ({
-          id: shape.id,
-          patch: palettePatch(shape, target, color),
-        })),
-      );
-    }
-  };
-
-  const checkpointPaletteTargets = () => {
-    const state = useEditorStore.getState();
-    if (paletteTargets(state.shapes, state.selectedIds, target).length > 0) {
-      state.checkpoint();
-    }
-  };
-
   const addDesign = (preset: CommonDesignPreset) => {
     const state = useEditorStore.getState();
     const { artboard } = state;
@@ -400,9 +353,6 @@ function CommonDesignFlyoutButton() {
     const shapes = buildCommonDesignShapes(preset, {
       center: { x: artboard.width / 2, y: artboard.height / 2 },
       size,
-      fill: state.drawFill,
-      stroke: state.drawStroke,
-      strokeWidth: state.drawStrokeWidth,
     });
     if (shapes.length === 0) return;
 
@@ -446,83 +396,11 @@ function CommonDesignFlyoutButton() {
         <div
           role="menu"
           aria-label="Common design"
-          className="absolute left-full top-0 z-30 ml-2 w-64 rounded-xl border border-white/10 bg-[#171a21] p-2 shadow-[0_18px_45px_-15px_rgba(0,0,0,0.9)]"
+          className="absolute left-full top-0 z-30 ml-2 w-60 rounded-xl border border-white/10 bg-[#171a21] p-2 shadow-[0_18px_45px_-15px_rgba(0,0,0,0.9)]"
         >
           <p className="px-1.5 pb-1.5 pt-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
             Common design
           </p>
-          <div className="mb-2 rounded-lg border border-white/[0.06] bg-white/[0.02] p-2">
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                Palette
-              </span>
-              <span className="font-mono text-[10px] uppercase text-zinc-400">
-                {activeColor}
-              </span>
-            </div>
-            <div
-              role="group"
-              aria-label="Palette target"
-              className="mb-2 grid grid-cols-2 gap-1.5"
-            >
-              <button
-                type="button"
-                onClick={() => setTarget("fill")}
-                aria-pressed={target === "fill"}
-                title="Set fill color"
-                className={`flex h-7 items-center justify-center gap-1.5 rounded-md border text-[10px] font-medium transition-colors ${
-                  target === "fill"
-                    ? "border-[#ff6b57]/60 bg-[#ff6b57]/15 text-[#ff9a8c]"
-                    : "border-white/5 bg-white/[0.02] text-zinc-400 hover:border-white/10 hover:bg-white/[0.06] hover:text-zinc-200"
-                }`}
-              >
-                <span
-                  className="size-3 rounded-sm border border-white/20"
-                  style={{ backgroundColor: drawFill }}
-                />
-                Fill
-              </button>
-              <button
-                type="button"
-                onClick={() => setTarget("stroke")}
-                aria-pressed={target === "stroke"}
-                title="Set stroke color"
-                className={`flex h-7 items-center justify-center gap-1.5 rounded-md border text-[10px] font-medium transition-colors ${
-                  target === "stroke"
-                    ? "border-[#ff6b57]/60 bg-[#ff6b57]/15 text-[#ff9a8c]"
-                    : "border-white/5 bg-white/[0.02] text-zinc-400 hover:border-white/10 hover:bg-white/[0.06] hover:text-zinc-200"
-                }`}
-              >
-                <span
-                  className="size-3 rounded-sm border border-white/20"
-                  style={{ backgroundColor: drawStroke }}
-                />
-                Stroke
-              </button>
-            </div>
-            <div className="mb-2 flex items-center gap-2">
-              <span className="relative size-5 shrink-0 overflow-hidden rounded border border-white/15">
-                <input
-                  type="color"
-                  value={activeColor}
-                  onChange={(event) =>
-                    applyPaletteColor(event.target.value, false)
-                  }
-                  onFocus={checkpointPaletteTargets}
-                  aria-label={`Palette ${target} color`}
-                  className="absolute -inset-2 size-9 cursor-pointer border-0 bg-transparent p-0"
-                />
-              </span>
-              <span className="text-[10px] leading-snug text-zinc-500">
-                Recolors selected layers; new shapes &amp; tools use it too.
-              </span>
-            </div>
-            <ColorSwatches
-              value={activeColor}
-              onChange={(color) => applyPaletteColor(color, true)}
-              label={`Palette ${target} colors`}
-            />
-          </div>
           <div className="grid grid-cols-3 gap-1.5">
             {COMMON_DESIGN_PRESETS.map((preset) => (
               <button
@@ -534,13 +412,7 @@ function CommonDesignFlyoutButton() {
                 className="group flex flex-col items-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] px-1.5 py-2 text-zinc-300 transition-colors hover:border-[#ff6b57]/40 hover:bg-[#ff6b57]/10 hover:text-white"
               >
                 <span className="grid size-8 place-items-center rounded-md bg-white/[0.04] transition-colors group-hover:bg-[#ff6b57]/15">
-                  <CommonDesignPreview
-                    preset={preset}
-                    fill={drawFill}
-                    stroke={drawStroke}
-                    strokeWidth={drawStrokeWidth}
-                    className="size-5"
-                  />
+                  <CommonDesignPreview preset={preset} className="size-5" />
                 </span>
                 <span className="max-w-full truncate text-[10px] font-medium leading-none">
                   {preset.name}

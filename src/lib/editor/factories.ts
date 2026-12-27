@@ -102,12 +102,6 @@ export function createPathShape(
   };
 }
 
-export type ShapeStyle = {
-  fill?: string;
-  stroke?: string;
-  strokeWidth?: number;
-};
-
 /**
  * Creates a shape from a drag gesture on the canvas.
  * Lines run from `start` to `end`; boxes are normalized from both points.
@@ -118,7 +112,6 @@ export function createShape(
   end: Point,
   name: string,
   id = newId(),
-  style: ShapeStyle = {},
 ): Shape {
   const base = {
     id,
@@ -132,8 +125,8 @@ export function createShape(
       ...base,
       type: "line",
       fill: "transparent",
-      stroke: style.stroke ?? DEFAULT_FILL,
-      strokeWidth: Math.max(DEFAULT_LINE_WIDTH, style.strokeWidth ?? 0),
+      stroke: DEFAULT_FILL,
+      strokeWidth: DEFAULT_LINE_WIDTH,
       x1: start.x,
       y1: start.y,
       x2: end.x,
@@ -142,9 +135,6 @@ export function createShape(
   }
 
   const bounds = rectFromPoints(start, end);
-  const fill = style.fill ?? DEFAULT_FILL;
-  const stroke = style.stroke ?? DEFAULT_STROKE;
-  const strokeWidth = style.strokeWidth ?? 0;
 
   if (type === "polygon" || type === "star") {
     const nodes =
@@ -156,7 +146,7 @@ export function createShape(
       nodes,
       true,
       name,
-      { fill, stroke, strokeWidth },
+      { fill: DEFAULT_FILL, stroke: DEFAULT_STROKE, strokeWidth: 0 },
       id,
     );
   }
@@ -165,9 +155,9 @@ export function createShape(
     return {
       ...base,
       type: "ellipse",
-      fill,
-      stroke,
-      strokeWidth,
+      fill: DEFAULT_FILL,
+      stroke: DEFAULT_STROKE,
+      strokeWidth: 0,
       ...bounds,
     };
   }
@@ -175,9 +165,9 @@ export function createShape(
   return {
     ...base,
     type: "rect",
-    fill,
-    stroke,
-    strokeWidth,
+    fill: DEFAULT_FILL,
+    stroke: DEFAULT_STROKE,
+    strokeWidth: 0,
     radius: DEFAULT_RADIUS,
     ...bounds,
   };
@@ -304,7 +294,6 @@ export function createTextShape(
     text?: string;
     id?: string;
     mode?: TextMode;
-    fill?: string;
   } = {},
 ): TextShape {
   return {
@@ -322,7 +311,7 @@ export function createTextShape(
     fontStyle: "normal",
     align: "left",
     lineHeight: DEFAULT_TEXT_LINE_HEIGHT,
-    fill: options.fill ?? DEFAULT_TEXT_FILL,
+    fill: DEFAULT_TEXT_FILL,
     stroke: "transparent",
     strokeWidth: 0,
     opacity: 1,
