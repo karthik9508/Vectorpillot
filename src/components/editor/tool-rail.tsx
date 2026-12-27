@@ -24,10 +24,12 @@ import {
   COMMON_DESIGN_PRESETS,
   type CommonDesignPreset,
 } from "@/lib/editor/common-shapes";
+import { DEFAULT_FILL } from "@/lib/editor/factories";
 import { useEditorStore } from "@/lib/editor/store";
 import type { Tool } from "@/lib/editor/types";
 import { useUiStore } from "@/lib/ui/store";
 import { useToastStore } from "@/lib/ui/toast";
+import { ColorSwatches } from "./color-swatches";
 
 type ToolItem = {
   tool: Tool;
@@ -41,12 +43,25 @@ const SELECTION_TOOLS: ToolItem[] = [
   { tool: "hand", label: "Pan", shortcut: "H", icon: Hand },
 ];
 
-const SHAPE_TOOLS: ToolItem[] = [
-  { tool: "rect", label: "Rectangle", shortcut: "R", icon: Square },
+const RECT_TOOL: ToolItem = {
+  tool: "rect",
+  label: "Rectangle",
+  shortcut: "R",
+  icon: Square,
+};
+
+const TEXT_TOOL: ToolItem = {
+  tool: "text",
+  label: "Text",
+  shortcut: "T",
+  icon: Type,
+};
+
+/** Ellipse, polygon and star share one rail button with a flyout for each tool. */
+const BASIC_SHAPE_TOOLS: ToolItem[] = [
   { tool: "ellipse", label: "Ellipse", shortcut: "O", icon: Circle },
   { tool: "polygon", label: "Polygon", shortcut: "Y", icon: Pentagon },
   { tool: "star", label: "Star", shortcut: "S", icon: Star },
-  { tool: "text", label: "Text", shortcut: "T", icon: Type },
 ];
 
 /** Barcode and QR code share one rail button with a flyout for each tool. */
@@ -278,15 +293,19 @@ function ToolFlyoutButton({
 /** Filled 24×24 preview for a Common design preset. */
 function CommonDesignPreview({
   preset,
+  color,
   className,
 }: {
   preset: CommonDesignPreset;
+  color?: string;
   className?: string;
 }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      fill="currentColor"
+      fill={color ?? "currentColor"}
+      stroke={color ? "rgba(255,255,255,0.28)" : "none"}
+      strokeWidth={color ? 0.4 : 0}
       aria-hidden="true"
       className={className}
     >
@@ -310,6 +329,7 @@ function uniqueLayerName(taken: Set<string>, base: string): string {
 function CommonDesignFlyoutButton() {
   const pushToast = useToastStore((state) => state.push);
   const [open, setOpen] = useState(false);
+  const [fill, setFill] = useState(DEFAULT_FILL);
   const ref = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -339,6 +359,7 @@ function CommonDesignFlyoutButton() {
     const shapes = buildCommonDesignShapes(preset, {
       center: { x: artboard.width / 2, y: artboard.height / 2 },
       size,
+      fill,
     });
     if (shapes.length === 0) return;
 
@@ -387,6 +408,32 @@ function CommonDesignFlyoutButton() {
           <p className="px-1.5 pb-1.5 pt-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
             Common design
           </p>
+          <div className="mb-2 rounded-lg border border-white/[0.06] bg-white/[0.02] p-2">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                Fill color
+              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="relative size-4 overflow-hidden rounded border border-white/15">
+                  <input
+                    type="color"
+                    value={fill}
+                    onChange={(event) => setFill(event.target.value)}
+                    aria-label="Common design fill color"
+                    className="absolute -inset-1.5 size-7 cursor-pointer border-0 bg-transparent p-0"
+                  />
+                </span>
+                <span className="font-mono text-[10px] uppercase text-zinc-400">
+                  {fill}
+                </span>
+              </div>
+            </div>
+            <ColorSwatches
+              value={fill}
+              onChange={setFill}
+              label="Common design fill colors"
+            />
+          </div>
           <div className="grid grid-cols-3 gap-1.5">
             {COMMON_DESIGN_PRESETS.map((preset) => (
               <button
@@ -397,8 +444,12 @@ function CommonDesignFlyoutButton() {
                 title={`Add ${preset.name} to the canvas`}
                 className="group flex flex-col items-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] px-1.5 py-2 text-zinc-300 transition-colors hover:border-[#ff6b57]/40 hover:bg-[#ff6b57]/10 hover:text-white"
               >
-                <span className="grid size-8 place-items-center rounded-md bg-white/[0.04] text-zinc-200 transition-colors group-hover:bg-[#ff6b57]/15 group-hover:text-[#ff9a8c]">
-                  <CommonDesignPreview preset={preset} className="size-5" />
+                <span className="grid size-8 place-items-center rounded-md bg-white/[0.04] transition-colors group-hover:bg-[#ff6b57]/15">
+                  <CommonDesignPreview
+                    preset={preset}
+                    color={fill}
+                    className="size-5"
+                  />
                 </span>
                 <span className="max-w-full truncate text-[10px] font-medium leading-none">
                   {preset.name}
@@ -422,6 +473,10 @@ export function ToolRail() {
     (item) => item.tool === activeTool,
   );
   const DrawingIcon = activeDrawingTool?.icon ?? PenTool;
+  const activeShapeTool = BASIC_SHAPE_TOOLS.find(
+    (item) => item.tool === activeTool,
+  );
+  const ShapeIcon = activeShapeTool?.icon ?? Circle;
   const activeCodeTool = CODE_TOOLS.some((item) => item.tool === activeTool);
 
   return (
@@ -450,13 +505,18 @@ export function ToolRail() {
         aria-label="Shape and text"
         className="flex flex-col items-center gap-1"
       >
-        {SHAPE_TOOLS.map((item) => (
-          <ToolButton
-            key={item.tool}
-            item={item}
-            active={item.tool === activeTool}
-          />
-        ))}
+        <ToolButton item={RECT_TOOL} active={activeTool === "rect"} />
+        <ToolFlyoutButton
+          title="Ellipse, polygon & star (O / Y / S)"
+          label="Ellipse, polygon and star tools"
+          menuLabel="Shape tools"
+          heading="Shape"
+          items={BASIC_SHAPE_TOOLS}
+          defaultTool="ellipse"
+          active={Boolean(activeShapeTool)}
+          trigger={<ShapeIcon className="size-[18px]" strokeWidth={1.75} />}
+        />
+        <ToolButton item={TEXT_TOOL} active={activeTool === "text"} />
       </div>
 
       <div className="my-1 h-px w-8 bg-white/10" aria-hidden="true" />

@@ -271,11 +271,16 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   the tool rail's **Common design** flyout (`tool-rail.tsx`). Presets are filled
   24×24 SVG icon paths parsed into ordinary closed Bézier `PathShape` layers
   (one per contour, grouped together when a preset has several contours),
-  centered on the artboard and inserted in one undo step. Keep them as regular
+  centered on the artboard and inserted in one undo step. The flyout includes a
+  fill color picker and default swatches (`ColorSwatches`) so inserted presets
+  use the chosen color; grouped presets stay recolorable afterwards through the
+  multi-selection **Color** section in `inspector.tsx`. Keep presets as regular
   `path` shapes rather than new shape types or bitmaps so canvas, exports, PDF
   and document sanitization stay shared; adding a preset only needs its path
   data in that module. The parser supports `M/L/H/V/C/S/Q/T/Z` (absolute and
-  relative), not arcs.
+  relative), not arcs. Ellipse, polygon and star share the tool rail's **Shape**
+  flyout (`BASIC_SHAPE_TOOLS` / `ToolFlyoutButton`) while Rectangle and Text stay
+  individual rail buttons.
 - `PathShape.holes` holds optional inner contour loops (used for transparent
   cut-outs in traces) rendered with the even-odd fill rule. When touching path
   rendering or geometry, update the outer `nodes` and every `holes` loop in

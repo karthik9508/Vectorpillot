@@ -61,7 +61,11 @@ import {
   translateShape,
   unionBounds,
 } from "@/lib/editor/geometry";
-import { SHAPE_LABELS } from "@/lib/editor/factories";
+import {
+  DEFAULT_FILL,
+  DEFAULT_STROKE,
+  SHAPE_LABELS,
+} from "@/lib/editor/factories";
 import {
   findPagePreset,
   formatSizeLabel,
@@ -541,6 +545,33 @@ function MultiSelectionPanel({ shapes }: { shapes: Shape[] }) {
   const groupSelected = useEditorStore((state) => state.groupSelected);
   const ungroupSelected = useEditorStore((state) => state.ungroupSelected);
   const deleteSelected = useEditorStore((state) => state.deleteSelected);
+  const updateShapes = useEditorStore((state) => state.updateShapes);
+  const checkpoint = useEditorStore((state) => state.checkpoint);
+
+  const fillShapes = shapes.filter(
+    (shape) => shape.type !== "line" && shape.type !== "image",
+  );
+  const strokeShapes = shapes.filter(
+    (shape) => shape.type !== "text" && shape.type !== "image",
+  );
+  const sharedFill =
+    fillShapes.length > 0 &&
+    fillShapes.every((shape) => shape.fill === fillShapes[0].fill)
+      ? fillShapes[0].fill
+      : DEFAULT_FILL;
+  const sharedStroke =
+    strokeShapes.length > 0 &&
+    strokeShapes.every((shape) => shape.stroke === strokeShapes[0].stroke)
+      ? strokeShapes[0].stroke
+      : DEFAULT_STROKE;
+
+  const updateColor = (
+    targets: Shape[],
+    patch: Pick<ShapePatch, "fill" | "stroke">,
+  ) => {
+    if (targets.length === 0) return;
+    updateShapes(targets.map((shape) => ({ id: shape.id, patch })));
+  };
 
   const groupNames = Array.from(
     new Set(
@@ -572,6 +603,31 @@ function MultiSelectionPanel({ shapes }: { shapes: Shape[] }) {
           </p>
         )}
       </div>
+
+      {(fillShapes.length > 0 || strokeShapes.length > 0) && (
+        <Section title="Color">
+          {fillShapes.length > 0 && (
+            <ColorField
+              label="Fill"
+              value={sharedFill}
+              onLiveChange={(fill) => updateColor(fillShapes, { fill })}
+              onFocus={checkpoint}
+            />
+          )}
+          {strokeShapes.length > 0 && (
+            <ColorField
+              label="Stroke"
+              value={sharedStroke}
+              onLiveChange={(stroke) => updateColor(strokeShapes, { stroke })}
+              onFocus={checkpoint}
+            />
+          )}
+          <p className="text-[10px] leading-relaxed text-zinc-500">
+            Colors apply to every matching layer in the selection, including
+            grouped common designs.
+          </p>
+        </Section>
+      )}
 
       <Section title="Align">
         <p className="text-[10px] leading-relaxed text-zinc-500">

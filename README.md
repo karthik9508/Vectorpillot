@@ -17,13 +17,14 @@ Postgres with row-level security.
 ### Canvas & drawing tools (Stages 1 + 3)
 
 - Infinite dotted workspace with a centered artboard (`1200 × 800` by default)
-- Tools: Select (`V`), Pan (`H`), Rectangle (`R`), Ellipse (`O`), Polygon (`Y`),
-  Star (`S`), Text (`T`), plus grouped rail buttons with flyout menus:
+- Tools: Select (`V`), Pan (`H`), Rectangle (`R`), Text (`T`), plus grouped rail
+  buttons with flyout menus: **Shape** (Ellipse `O` / Polygon `Y` / Star `S`),
   **Common design** (diamond, heart, like/thumbs-up, star, lightning, chat,
   check, arrow and shield presets added as editable vector layers centered on
-  the artboard), **Code** (combined QR + barcode icon; `Q` QR code / `B`
-  barcode) and **Line / Pen / Pencil** (`L` / `P` / `N`); the drawing button
-  shows the active drawing tool's icon
+  the artboard, with a fill color picker and default swatches for the chosen
+  color), **Code** (combined QR + barcode icon; `Q` QR code / `B` barcode) and
+  **Line / Pen / Pencil** (`L` / `P` / `N`); the shape and drawing buttons show
+  the active tool's icon
 - **Pen tool**: click to place anchors, click-drag to pull out mirrored Bézier
   handles, click the first anchor to close the contour, `Enter` or double-click
   to finish an open path, `Esc` to cancel
@@ -44,7 +45,9 @@ Postgres with row-level security.
 - Pan with the Hand tool, `Space` + drag, middle mouse, or trackpad scroll
 - Zoom with `Ctrl/⌘` + scroll (anchored at the cursor), buttons, or `0` / `1`
 - Inspector for position/size, fill, stroke color & width, corner radius,
-  closed-path toggle, opacity
+  closed-path toggle, opacity; selecting multiple layers (including grouped
+  common designs) exposes fill and stroke color controls that apply to every
+  matching layer in the selection
 - Color fields (inspector fill/stroke/background, code colours, AI task editor
   and AI design needs) include a default palette of regular neutral, brand and
   rainbow colours you can click directly; the native picker and hex input stay
