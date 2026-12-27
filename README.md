@@ -18,10 +18,12 @@ Postgres with row-level security.
 
 - Infinite dotted workspace with a centered artboard (`1200 × 800` by default)
 - Tools: Select (`V`), Pan (`H`), Rectangle (`R`), Ellipse (`O`), Polygon (`Y`),
-  Star (`S`), Text (`T`), plus two grouped rail buttons with flyout menus:
-  **Code** (combined QR + barcode icon; `Q` QR code / `B` barcode) and
-  **Line / Pen / Pencil** (`L` / `P` / `N`); the drawing button shows the active
-  drawing tool's icon
+  Star (`S`), Text (`T`), plus grouped rail buttons with flyout menus:
+  **Common design** (diamond, heart, like/thumbs-up, star, lightning, chat,
+  check, arrow and shield presets added as editable vector layers centered on
+  the artboard), **Code** (combined QR + barcode icon; `Q` QR code / `B`
+  barcode) and **Line / Pen / Pencil** (`L` / `P` / `N`); the drawing button
+  shows the active drawing tool's icon
 - **Pen tool**: click to place anchors, click-drag to pull out mirrored Bézier
   handles, click the first anchor to close the contour, `Enter` or double-click
   to finish an open path, `Esc` to cancel
@@ -714,6 +716,7 @@ src/lib/editor/
   arrange.ts                        Align and distribute helpers
   snapping.ts                       Snap targets, move/resize snapping, guides
   path.ts                           Bézier path data, smoothing, polygon/star
+  common-shapes.ts                  Common design preset icons + path parsing
   trace.ts                          Client-side raster image tracing to paths
   text.ts                           Text wrapping, measurement, line layout
   codes.ts                          Barcode encoders, QR matrix and shared geometry

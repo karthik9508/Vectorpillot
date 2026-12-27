@@ -12,15 +12,22 @@ import {
   Pentagon,
   PenTool,
   QrCode,
+  Shapes,
   Slash,
   Square,
   Star,
   Type,
   type LucideIcon,
 } from "lucide-react";
+import {
+  buildCommonDesignShapes,
+  COMMON_DESIGN_PRESETS,
+  type CommonDesignPreset,
+} from "@/lib/editor/common-shapes";
 import { useEditorStore } from "@/lib/editor/store";
 import type { Tool } from "@/lib/editor/types";
 import { useUiStore } from "@/lib/ui/store";
+import { useToastStore } from "@/lib/ui/toast";
 
 type ToolItem = {
   tool: Tool;
@@ -268,6 +275,146 @@ function ToolFlyoutButton({
   );
 }
 
+/** Filled 24×24 preview for a Common design preset. */
+function CommonDesignPreview({
+  preset,
+  className,
+}: {
+  preset: CommonDesignPreset;
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d={preset.d} />
+    </svg>
+  );
+}
+
+function uniqueLayerName(taken: Set<string>, base: string): string {
+  let candidate = base;
+  let index = 2;
+  while (taken.has(candidate.toLowerCase())) {
+    candidate = `${base} ${index}`;
+    index += 1;
+  }
+  taken.add(candidate.toLowerCase());
+  return candidate;
+}
+
+/** Rail button that opens the Common design picker and inserts vector presets. */
+function CommonDesignFlyoutButton() {
+  const pushToast = useToastStore((state) => state.push);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (ref.current?.contains(event.target as Node)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  const addDesign = (preset: CommonDesignPreset) => {
+    const state = useEditorStore.getState();
+    const { artboard } = state;
+    const minSide = Math.min(artboard.width, artboard.height);
+    const size = Math.min(260, Math.max(96, minSide * 0.28));
+    const shapes = buildCommonDesignShapes(preset, {
+      center: { x: artboard.width / 2, y: artboard.height / 2 },
+      size,
+    });
+    if (shapes.length === 0) return;
+
+    const taken = new Set(state.shapes.map((shape) => shape.name.toLowerCase()));
+    const multiPart = shapes.length > 1;
+    const named = shapes.map((shape, index) => ({
+      ...shape,
+      name: uniqueLayerName(
+        taken,
+        multiPart ? `${preset.name} ${index + 1}` : preset.name,
+      ),
+    }));
+
+    state.checkpoint();
+    state.addShapes(named, multiPart ? preset.name : undefined);
+    state.setTool("select");
+    pushToast(`${preset.name} added to canvas`, "success");
+    setOpen(false);
+  };
+
+  return (
+    <div ref={ref} className="relative flex flex-col items-center">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        title="Common design — diamond, heart, like & more"
+        aria-label="Common design"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className={railButtonClass(open)}
+      >
+        <Shapes className="size-[18px]" strokeWidth={1.75} />
+        <ChevronRight
+          aria-hidden="true"
+          className="absolute bottom-1 right-1 size-2.5 opacity-70"
+          strokeWidth={2.5}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          aria-label="Common design"
+          className="absolute left-full top-0 z-30 ml-2 w-60 rounded-xl border border-white/10 bg-[#171a21] p-2 shadow-[0_18px_45px_-15px_rgba(0,0,0,0.9)]"
+        >
+          <p className="px-1.5 pb-1.5 pt-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+            Common design
+          </p>
+          <div className="grid grid-cols-3 gap-1.5">
+            {COMMON_DESIGN_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                role="menuitem"
+                onClick={() => addDesign(preset)}
+                title={`Add ${preset.name} to the canvas`}
+                className="group flex flex-col items-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] px-1.5 py-2 text-zinc-300 transition-colors hover:border-[#ff6b57]/40 hover:bg-[#ff6b57]/10 hover:text-white"
+              >
+                <span className="grid size-8 place-items-center rounded-md bg-white/[0.04] text-zinc-200 transition-colors group-hover:bg-[#ff6b57]/15 group-hover:text-[#ff9a8c]">
+                  <CommonDesignPreview preset={preset} className="size-5" />
+                </span>
+                <span className="max-w-full truncate text-[10px] font-medium leading-none">
+                  {preset.name}
+                </span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 px-1.5 text-[10px] leading-snug text-zinc-500">
+            Click a design to add editable vectors to the canvas.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ToolRail() {
   const activeTool = useEditorStore((state) => state.tool);
 
@@ -310,6 +457,16 @@ export function ToolRail() {
             active={item.tool === activeTool}
           />
         ))}
+      </div>
+
+      <div className="my-1 h-px w-8 bg-white/10" aria-hidden="true" />
+
+      <div
+        role="group"
+        aria-label="Common design"
+        className="flex flex-col items-center gap-1"
+      >
+        <CommonDesignFlyoutButton />
       </div>
 
       <div className="my-1 h-px w-8 bg-white/10" aria-hidden="true" />

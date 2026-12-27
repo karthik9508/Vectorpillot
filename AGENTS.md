@@ -267,6 +267,15 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   client-side. Keep it self-contained (no server route or upload), cap path and
   node counts so traced results stay editable/saveable, and preserve the
   source image layer unless the user opts to hide it.
+- Common design presets live in `src/lib/editor/common-shapes.ts` and open from
+  the tool rail's **Common design** flyout (`tool-rail.tsx`). Presets are filled
+  24×24 SVG icon paths parsed into ordinary closed Bézier `PathShape` layers
+  (one per contour, grouped together when a preset has several contours),
+  centered on the artboard and inserted in one undo step. Keep them as regular
+  `path` shapes rather than new shape types or bitmaps so canvas, exports, PDF
+  and document sanitization stay shared; adding a preset only needs its path
+  data in that module. The parser supports `M/L/H/V/C/S/Q/T/Z` (absolute and
+  relative), not arcs.
 - `PathShape.holes` holds optional inner contour loops (used for transparent
   cut-outs in traces) rendered with the even-odd fill rule. When touching path
   rendering or geometry, update the outer `nodes` and every `holes` loop in
