@@ -168,8 +168,9 @@ Postgres with row-level security.
 ### Bulk variable-data codes (Stage 6)
 
 - Open the **Bulk QR & barcode generator** from the toolbar **Bulk codes**
-  button, the Document panel, a code layer's inspector, or the QR/barcode
-  inspector section
+  button, the Document panel, the **Bulk generate…** entry in the Code tools
+  flyout, or the **Bulk generate from data…** button at the top of both the QR
+  code and barcode inspector sections (which preselects that code type)
 - Paste rows or load a `.csv` / `.tsv` / `.txt` file (up to 500 rows). The
   delimiter (comma, tab or semicolon) and header row are auto-detected, and can
   be overridden

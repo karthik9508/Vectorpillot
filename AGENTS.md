@@ -259,7 +259,9 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   page: template + separate pages when the active page contains a QR/barcode
   layer, otherwise sheet grid + single page. The 100-page document limit applies
   only to separate pages, while PDF export still covers every row when the
-  limit is exceeded.
+  limit is exceeded. Both QR code and barcode inspector sections show the same
+  **Bulk generate from data…** button and the Code tools flyout includes a bulk
+  entry; `openBulkCodes(kind)` preselects the requested code type.
 - Image tracing (`src/lib/editor/trace.ts`, `image-trace-panel.tsx`) produces
   ordinary closed Bézier `PathShape` layers in one history batch and is purely
   client-side. Keep it self-contained (no server route or upload), cap path and

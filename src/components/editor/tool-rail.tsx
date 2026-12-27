@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Circle,
   Hand,
+  LayoutGrid,
   MousePointer2,
   Pencil,
   Pentagon,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { useEditorStore } from "@/lib/editor/store";
 import type { Tool } from "@/lib/editor/types";
+import { useUiStore } from "@/lib/ui/store";
 
 type ToolItem = {
   tool: Tool;
@@ -108,11 +110,13 @@ function ToolFlyoutMenu({
   heading,
   items,
   onSelect,
+  onBulkGenerate,
 }: {
   label: string;
   heading: string;
   items: ToolItem[];
   onSelect: (tool: Tool) => void;
+  onBulkGenerate?: () => void;
 }) {
   const activeTool = useEditorStore((state) => state.tool);
 
@@ -151,6 +155,21 @@ function ToolFlyoutMenu({
           </button>
         );
       })}
+
+      {onBulkGenerate && (
+        <>
+          <div className="my-1 h-px bg-white/[0.06]" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={onBulkGenerate}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium text-[#ff9a8c] transition-colors hover:bg-[#ff6b57]/15 hover:text-white"
+          >
+            <LayoutGrid className="size-4 shrink-0" strokeWidth={1.75} />
+            Bulk generate…
+          </button>
+        </>
+      )}
     </div>
   );
 }
@@ -165,6 +184,7 @@ function ToolFlyoutButton({
   defaultTool,
   active,
   trigger,
+  bulkCodes = false,
 }: {
   title: string;
   label: string;
@@ -174,8 +194,10 @@ function ToolFlyoutButton({
   defaultTool: Tool;
   active: boolean;
   trigger: ReactNode;
+  bulkCodes?: boolean;
 }) {
   const setTool = useEditorStore((state) => state.setTool);
+  const openBulkCodes = useUiStore((state) => state.openBulkCodes);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
 
@@ -229,6 +251,17 @@ function ToolFlyoutButton({
             setTool(tool);
             setOpen(false);
           }}
+          onBulkGenerate={
+            bulkCodes
+              ? () => {
+                  const tool = useEditorStore.getState().tool;
+                  setOpen(false);
+                  openBulkCodes(
+                    tool === "barcode" || tool === "qr" ? tool : undefined,
+                  );
+                }
+              : undefined
+          }
         />
       )}
     </div>
@@ -295,6 +328,7 @@ export function ToolRail() {
           defaultTool="qr"
           active={activeCodeTool}
           trigger={<CodeToolsIcon className="size-[18px]" />}
+          bulkCodes
         />
       </div>
 

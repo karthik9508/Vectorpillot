@@ -1025,7 +1025,6 @@ function BarcodeProperties({
 }) {
   const format = barcodeFormatOption(shape.format);
   const geometry = barcodeGeometry(shape);
-  const openBulkCodes = useUiStore((state) => state.openBulkCodes);
 
   return (
     <Section title="Barcode">
@@ -1048,6 +1047,8 @@ function BarcodeProperties({
           {geometry.error}
         </p>
       )}
+
+      <BulkGenerateButton kind="barcode" />
 
       <label className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
         <span>Format</span>
@@ -1109,15 +1110,6 @@ function BarcodeProperties({
       <p className="text-[10px] leading-relaxed text-zinc-500">
         Quiet zone is measured in modules around the bars.
       </p>
-
-      <button
-        type="button"
-        onClick={openBulkCodes}
-        className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/5 bg-white/[0.03] px-3 py-1.5 text-[11px] text-zinc-300 transition-colors hover:border-white/10 hover:bg-white/[0.07] hover:text-white"
-      >
-        <LayoutGrid className="size-3.5" strokeWidth={1.75} />
-        Bulk generate from data…
-      </button>
     </Section>
   );
 }
@@ -1138,7 +1130,6 @@ function QrProperties({
     QR_ERROR_CORRECTION_OPTIONS.find(
       (option) => option.id === shape.errorCorrection,
     ) ?? QR_ERROR_CORRECTION_OPTIONS[1];
-  const openBulkCodes = useUiStore((state) => state.openBulkCodes);
 
   return (
     <Section title="QR code">
@@ -1161,6 +1152,8 @@ function QrProperties({
           {geometry.error}
         </p>
       )}
+
+      <BulkGenerateButton kind="qr" />
 
       <label className="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
         <span>Error correction</span>
@@ -1233,16 +1226,25 @@ function QrProperties({
           {geometry.version} · Quiet zone {shape.quietZone} modules
         </p>
       )}
-
-      <button
-        type="button"
-        onClick={openBulkCodes}
-        className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/5 bg-white/[0.03] px-3 py-1.5 text-[11px] text-zinc-300 transition-colors hover:border-white/10 hover:bg-white/[0.07] hover:text-white"
-      >
-        <LayoutGrid className="size-3.5" strokeWidth={1.75} />
-        Bulk generate from data…
-      </button>
     </Section>
+  );
+}
+
+function BulkGenerateButton({ kind }: { kind: "qr" | "barcode" }) {
+  const openBulkCodes = useUiStore((state) => state.openBulkCodes);
+  const label = kind === "qr" ? "QR codes" : "barcodes";
+
+  return (
+    <button
+      type="button"
+      onClick={() => openBulkCodes(kind)}
+      title={`Bulk generate ${label} from CSV/TSV data`}
+      aria-label={`Bulk generate ${label} from data`}
+      className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#ff6b57]/25 bg-[#ff6b57]/10 px-3 py-2 text-[11px] font-medium text-[#ff9a8c] transition-colors hover:border-[#ff6b57]/40 hover:bg-[#ff6b57]/15 hover:text-white"
+    >
+      <LayoutGrid className="size-3.5" strokeWidth={1.75} />
+      Bulk generate from data…
+    </button>
   );
 }
 
@@ -1837,7 +1839,7 @@ function DocumentPanel() {
           </button>
           <button
             type="button"
-            onClick={openBulkCodes}
+            onClick={() => openBulkCodes()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[10px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white"
           >
             <LayoutGrid className="size-3" strokeWidth={1.75} />

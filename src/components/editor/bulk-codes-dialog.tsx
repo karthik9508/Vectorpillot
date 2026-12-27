@@ -68,6 +68,7 @@ import type {
   BarcodeFormat,
   QrErrorCorrection,
   QrModuleShape,
+  Shape,
 } from "@/lib/editor/types";
 import { useToastStore } from "@/lib/ui/toast";
 import { useUiStore } from "@/lib/ui/store";
@@ -93,21 +94,28 @@ type InitialBulkState = {
   barFontSize: number;
 };
 
-function initialBulkState(): InitialBulkState {
+function initialBulkState(forcedKind: BulkCodeKind | null): InitialBulkState {
   const state = useEditorStore.getState();
   const selected =
     state.selectedIds.length === 1
       ? state.shapes.find((shape) => shape.id === state.selectedIds[0])
       : undefined;
-  const templateShape =
+  const codeShapes = state.shapes.filter(
+    (shape): shape is Extract<Shape, { type: "qr" | "barcode" }> =>
+      shape.type === "qr" || shape.type === "barcode",
+  );
+  const selectedCode =
     selected && (selected.type === "qr" || selected.type === "barcode")
       ? selected
-      : [...state.shapes]
-          .reverse()
-          .find((shape) => shape.type === "qr" || shape.type === "barcode");
+      : undefined;
+  const templateShape = forcedKind
+    ? selectedCode && selectedCode.type === forcedKind
+      ? selectedCode
+      : [...codeShapes].reverse().find((shape) => shape.type === forcedKind)
+    : (selectedCode ?? [...codeShapes].reverse()[0]);
 
   const base: InitialBulkState = {
-    kind: templateShape?.type === "barcode" ? "barcode" : "qr",
+    kind: forcedKind ?? (templateShape?.type === "barcode" ? "barcode" : "qr"),
     fill: templateShape?.fill ?? "#111827",
     background: templateShape?.background ?? "#ffffff",
     qrWidth: DEFAULT_QR_SIZE,
@@ -155,12 +163,13 @@ function initialBulkState(): InitialBulkState {
 
 export function BulkCodesDialog() {
   const open = useUiStore((state) => state.bulkCodesOpen);
+  const initialKind = useUiStore((state) => state.bulkCodesKind);
   if (!open) return null;
 
-  return <DialogBody />;
+  return <DialogBody initialKind={initialKind} />;
 }
 
-function DialogBody() {
+function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
   const close = useUiStore((state) => state.closeBulkCodes);
   const artboard = useEditorStore((state) => state.artboard);
   const documentName = useEditorStore((state) => state.documentName);
@@ -173,19 +182,18 @@ function DialogBody() {
     [pages, activePageId],
   );
 
-  const [initial] = useState(initialBulkState);
-  const [placement, setPlacement] = useState<BulkPlacementMode>(() => {
-    const state = useEditorStore.getState();
-    return state.shapes.some(
-      (shape) => shape.type === "qr" || shape.type === "barcode",
-    )
+  const [initial] = useState(() => initialBulkState(initialKind));
+  const [placement, setPlacement] = useState<BulkPlacementMode>(() =>
+    useEditorStore
+      .getState()
+      .shapes.some((shape) => shape.type === initial.kind)
       ? "template"
-      : "grid";
-  });
+      : "grid",
+  );
   const [pageMode, setPageMode] = useState<BulkPageMode>(() =>
     useEditorStore
       .getState()
-      .shapes.some((shape) => shape.type === "qr" || shape.type === "barcode")
+      .shapes.some((shape) => shape.type === initial.kind)
       ? "separate"
       : "single",
   );

@@ -93,7 +93,7 @@ export function Toolbar({ user }: { user: AuthUser }) {
         </button>
         <button
           type="button"
-          onClick={openBulkCodes}
+          onClick={() => openBulkCodes()}
           title="Bulk generate QR & barcodes from data"
           aria-label="Bulk codes"
           className="flex h-8 items-center gap-1.5 rounded-lg border border-white/5 bg-white/[0.03] px-2.5 text-[11px] text-zinc-400 transition-colors hover:border-white/10 hover:bg-white/[0.07] hover:text-white"

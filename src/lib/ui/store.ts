@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { BillingInterval } from "@/lib/billing/plans";
+import type { BulkCodeKind } from "@/lib/editor/bulk-codes";
 
 export type UpgradeReason = "plans" | "limit";
 
@@ -7,6 +8,7 @@ type UiState = {
   documentsOpen: boolean;
   pageSetupOpen: boolean;
   bulkCodesOpen: boolean;
+  bulkCodesKind: BulkCodeKind | null;
   aiAgentOpen: boolean;
   fontsOpen: boolean;
   upgradeOpen: boolean;
@@ -21,7 +23,7 @@ type UiState = {
   closeUpgrade: () => void;
   openPageSetup: () => void;
   closePageSetup: () => void;
-  openBulkCodes: () => void;
+  openBulkCodes: (kind?: BulkCodeKind) => void;
   closeBulkCodes: () => void;
   openAiAgent: () => void;
   closeAiAgent: () => void;
@@ -33,6 +35,7 @@ export const useUiStore = create<UiState>()((set) => ({
   documentsOpen: false,
   pageSetupOpen: false,
   bulkCodesOpen: false,
+  bulkCodesKind: null,
   aiAgentOpen: false,
   fontsOpen: false,
   upgradeOpen: false,
@@ -49,8 +52,9 @@ export const useUiStore = create<UiState>()((set) => ({
   closeUpgrade: () => set({ upgradeOpen: false }),
   openPageSetup: () => set({ pageSetupOpen: true }),
   closePageSetup: () => set({ pageSetupOpen: false }),
-  openBulkCodes: () => set({ bulkCodesOpen: true }),
-  closeBulkCodes: () => set({ bulkCodesOpen: false }),
+  openBulkCodes: (kind) =>
+    set({ bulkCodesOpen: true, bulkCodesKind: kind ?? null }),
+  closeBulkCodes: () => set({ bulkCodesOpen: false, bulkCodesKind: null }),
   openAiAgent: () => set({ aiAgentOpen: true }),
   closeAiAgent: () => set({ aiAgentOpen: false }),
   openFonts: () => set({ fontsOpen: true }),
