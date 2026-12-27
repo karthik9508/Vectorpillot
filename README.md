@@ -21,8 +21,10 @@ Postgres with row-level security.
   buttons with flyout menus: **Shape** (Ellipse `O` / Polygon `Y` / Star `S`),
   **Common design** (diamond, heart, like/thumbs-up, star, lightning, chat,
   check, arrow and shield presets added as editable vector layers centered on
-  the artboard, with a fill color picker and default swatches for the chosen
-  color), **Code** (combined QR + barcode icon; `Q` QR code / `B` barcode) and
+  the artboard, plus a shared Fill/Stroke palette with default swatches that
+  recolors selected layers and becomes the defaults for new shapes, text,
+  paths and drawing tools), **Code** (combined QR + barcode icon; `Q` QR code /
+  `B` barcode) and
   **Line / Pen / Pencil** (`L` / `P` / `N`); the shape and drawing buttons show
   the active tool's icon
 - **Pen tool**: click to place anchors, click-drag to pull out mirrored Bézier

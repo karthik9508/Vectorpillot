@@ -5,12 +5,14 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { normalizeSwatchHex } from "@/lib/editor/color-palette";
 import {
   createBarcodeShape,
   createPathShape,
   createQrShape,
   createShape,
   createTextShape,
+  DEFAULT_LINE_WIDTH,
   nextShapeName,
   POLYGON_SIDES,
   STAR_POINTS,
@@ -44,6 +46,11 @@ import {
   UNIT_STORAGE_KEY,
   type Unit,
 } from "@/lib/editor/page-presets";
+import {
+  DRAW_FILL_STORAGE_KEY,
+  DRAW_STROKE_STORAGE_KEY,
+  DRAW_STROKE_WIDTH_STORAGE_KEY,
+} from "@/lib/editor/paint";
 import {
   collectSnapTargets,
   snapMove,
@@ -163,6 +170,8 @@ export function Canvas() {
   const viewportSize = useEditorStore((state) => state.viewportSize);
   const canvasTheme = useEditorStore((state) => state.canvasTheme);
   const unit = useEditorStore((state) => state.unit);
+  const drawFill = useEditorStore((state) => state.drawFill);
+  const drawStroke = useEditorStore((state) => state.drawStroke);
   const theme = canvasThemeOption(canvasTheme);
   const selectedShapes = useMemo(
     () => shapes.filter((shape) => selectedIds.includes(shape.id)),
@@ -268,6 +277,10 @@ export function Canvas() {
       current.nodes,
       closed,
       nextShapeName(state.shapes, "path"),
+      {
+        stroke: state.drawStroke,
+        strokeWidth: Math.max(DEFAULT_LINE_WIDTH, state.drawStrokeWidth),
+      },
     );
     state.addShape(shape);
     state.selectShape(shape.id);
@@ -306,6 +319,10 @@ export function Canvas() {
       smoothNodes(simplified),
       false,
       nextShapeName(state.shapes, "path"),
+      {
+        stroke: state.drawStroke,
+        strokeWidth: Math.max(DEFAULT_LINE_WIDTH, state.drawStrokeWidth),
+      },
     );
     state.addShape(shape);
     state.selectShape(shape.id);
@@ -837,6 +854,7 @@ export function Canvas() {
         const shape = createTextShape(point, nextShapeName(state.shapes, "text"), {
           width: isDrag ? Math.max(80, Math.abs(current.x - start.x)) : undefined,
           mode: isDrag ? "paragraph" : "artistic",
+          fill: state.drawFill,
         });
         state.addShape(shape);
         state.selectShape(shape.id);
@@ -906,6 +924,12 @@ export function Canvas() {
             start,
             current,
             nextShapeName(state.shapes, shapeType),
+            undefined,
+            {
+              fill: state.drawFill,
+              stroke: state.drawStroke,
+              strokeWidth: state.drawStrokeWidth,
+            },
           );
           state.addShape(shape);
           state.selectShape(shape.id);
@@ -994,7 +1018,7 @@ export function Canvas() {
     });
   }, [tool]);
 
-  // Restore the saved workspace colour and size unit after the client has mounted.
+  // Restore the saved workspace colour, size unit and palette after mount.
   useEffect(() => {
     const stored = window.localStorage.getItem(CANVAS_THEME_STORAGE_KEY);
     if (isCanvasTheme(stored)) {
@@ -1004,6 +1028,25 @@ export function Canvas() {
     const storedUnit = window.localStorage.getItem(UNIT_STORAGE_KEY);
     if (isUnit(storedUnit)) {
       useEditorStore.getState().setUnit(storedUnit);
+    }
+
+    const storedFill = window.localStorage.getItem(DRAW_FILL_STORAGE_KEY);
+    const fill = storedFill ? normalizeSwatchHex(storedFill) : null;
+    if (fill) useEditorStore.getState().setDrawFill(fill);
+
+    const storedStroke = window.localStorage.getItem(DRAW_STROKE_STORAGE_KEY);
+    const stroke = storedStroke ? normalizeSwatchHex(storedStroke) : null;
+    if (stroke) {
+      const storedWidth = window.localStorage.getItem(
+        DRAW_STROKE_WIDTH_STORAGE_KEY,
+      );
+      const parsedWidth = storedWidth === null ? NaN : Number(storedWidth);
+      useEditorStore
+        .getState()
+        .setDrawStroke(
+          stroke,
+          Number.isFinite(parsedWidth) ? Math.max(0, parsedWidth) : undefined,
+        );
     }
   }, []);
 
@@ -1263,12 +1306,29 @@ export function Canvas() {
             />
           )}
 
-          {draft && <DraftPreview draft={draft} zoom={viewport.zoom} />}
+          {draft && (
+            <DraftPreview
+              draft={draft}
+              zoom={viewport.zoom}
+              fill={drawFill}
+              stroke={drawStroke}
+            />
+          )}
 
-          {pen && <PenPreview draft={pen} zoom={viewport.zoom} />}
+          {pen && (
+            <PenPreview
+              draft={pen}
+              zoom={viewport.zoom}
+              stroke={drawStroke}
+            />
+          )}
 
           {pencil && (
-            <PencilPreview draft={pencil} zoom={viewport.zoom} />
+            <PencilPreview
+              draft={pencil}
+              zoom={viewport.zoom}
+              stroke={drawStroke}
+            />
           )}
         </g>
       </svg>
@@ -2231,8 +2291,18 @@ function SnapGuidesView({
   );
 }
 
-function DraftPreview({ draft, zoom }: { draft: Draft; zoom: number }) {
-  const accent = "#ff6b57";
+function DraftPreview({
+  draft,
+  zoom,
+  fill,
+  stroke,
+}: {
+  draft: Draft;
+  zoom: number;
+  fill: string;
+  stroke: string;
+}) {
+  const accent = stroke;
   const lineWidth = 1.5 / zoom;
   const dash = `${6 / zoom} ${4 / zoom}`;
 
@@ -2263,8 +2333,8 @@ function DraftPreview({ draft, zoom }: { draft: Draft; zoom: number }) {
     return (
       <path
         d={buildPathD(nodes, true)}
-        fill={accent}
-        fillOpacity={0.12}
+        fill={fill}
+        fillOpacity={0.16}
         stroke={accent}
         strokeWidth={lineWidth}
         strokeDasharray={dash}
@@ -2281,8 +2351,8 @@ function DraftPreview({ draft, zoom }: { draft: Draft; zoom: number }) {
         cy={bounds.y + bounds.height / 2}
         rx={bounds.width / 2}
         ry={bounds.height / 2}
-        fill={accent}
-        fillOpacity={0.12}
+        fill={fill}
+        fillOpacity={0.16}
         stroke={accent}
         strokeWidth={lineWidth}
         strokeDasharray={dash}
@@ -2297,8 +2367,8 @@ function DraftPreview({ draft, zoom }: { draft: Draft; zoom: number }) {
       y={bounds.y}
       width={bounds.width}
       height={bounds.height}
-      fill={accent}
-      fillOpacity={0.12}
+      fill={fill}
+      fillOpacity={0.16}
       stroke={accent}
       strokeWidth={lineWidth}
       strokeDasharray={dash}
@@ -2307,8 +2377,16 @@ function DraftPreview({ draft, zoom }: { draft: Draft; zoom: number }) {
   );
 }
 
-function PenPreview({ draft, zoom }: { draft: PenDraft; zoom: number }) {
-  const accent = "#ff6b57";
+function PenPreview({
+  draft,
+  zoom,
+  stroke,
+}: {
+  draft: PenDraft;
+  zoom: number;
+  stroke: string;
+}) {
+  const accent = stroke;
   const lineWidth = 1.5 / zoom;
   const anchor = 4 / zoom;
   const nodes = draft.nodes;
@@ -2389,7 +2467,15 @@ function PenPreview({ draft, zoom }: { draft: PenDraft; zoom: number }) {
   );
 }
 
-function PencilPreview({ draft, zoom }: { draft: PencilDraft; zoom: number }) {
+function PencilPreview({
+  draft,
+  zoom,
+  stroke,
+}: {
+  draft: PencilDraft;
+  zoom: number;
+  stroke: string;
+}) {
   if (draft.points.length === 0) return null;
 
   return (
@@ -2399,7 +2485,7 @@ function PencilPreview({ draft, zoom }: { draft: PencilDraft; zoom: number }) {
         false,
       )}
       fill="none"
-      stroke="#ff6b57"
+      stroke={stroke}
       strokeWidth={Math.max(3, 2 / zoom)}
       strokeLinecap="round"
       strokeLinejoin="round"
