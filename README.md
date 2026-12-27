@@ -25,6 +25,9 @@ Postgres with row-level security.
   barcode) and
   **Line / Pen / Pencil** (`L` / `P` / `N`); the shape and drawing buttons show
   the active tool's icon
+- A **Keyboard shortcuts** button at the bottom of the left tool rail opens a
+  shortcut reference popover inside the studio; the right inspector no longer
+  carries the shortcut list
 - **Pen tool**: click to place anchors, click-drag to pull out mirrored Bézier
   handles, click the first anchor to close the contour, `Enter` or double-click
   to finish an open path, `Esc` to cancel
@@ -704,10 +707,10 @@ src/components/editor/
   bulk-codes-dialog.tsx             Bulk QR/barcode variable-data generator
   ai-agent-dialog.tsx               AI prompt, plan review and apply dialog
   toaster.tsx                       Action feedback toasts
-  tool-rail.tsx                     Tool switcher with grouped drawing menu
+  tool-rail.tsx                     Tool switcher, Common design and shortcuts popover
   canvas.tsx                        SVG canvas, pointer interactions, overlays
   context-menu.tsx                  Right-click menu (clipboard, ordering, canvas)
-  inspector.tsx                     Properties, pages, layers, shortcuts reference
+  inspector.tsx                     Properties, pages and layers
   pages-panel.tsx                   Page thumbnails, switching and page actions
   status-bar.tsx                    Tool, cursor, page/layer count, zoom controls
   upgrade-dialog.tsx                Free/Pro comparison, usage and Razorpay checkout
@@ -720,6 +723,7 @@ src/lib/editor/
   snapping.ts                       Snap targets, move/resize snapping, guides
   path.ts                           Bézier path data, smoothing, polygon/star
   common-shapes.ts                  Common design preset icons + path parsing
+  shortcuts.ts                      Shortcut reference data for the tool rail popover
   trace.ts                          Client-side raster image tracing to paths
   text.ts                           Text wrapping, measurement, line layout
   codes.ts                          Barcode encoders, QR matrix and shared geometry
@@ -780,6 +784,9 @@ scripts/
 ```
 
 ## Keyboard shortcuts
+
+Click the **Keyboard shortcuts** (keyboard icon) button at the bottom of the
+left tool rail to open the in-studio shortcut reference.
 
 | Key                    | Action                          |
 | ---------------------- | ------------------------------- |

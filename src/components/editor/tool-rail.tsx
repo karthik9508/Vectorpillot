@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Circle,
   Hand,
+  Keyboard,
   LayoutGrid,
   MousePointer2,
   Pencil,
@@ -24,6 +25,7 @@ import {
   COMMON_DESIGN_PRESETS,
   type CommonDesignPreset,
 } from "@/lib/editor/common-shapes";
+import { EDITOR_SHORTCUTS } from "@/lib/editor/shortcuts";
 import { useEditorStore } from "@/lib/editor/store";
 import type { Tool } from "@/lib/editor/types";
 import { useUiStore } from "@/lib/ui/store";
@@ -429,6 +431,72 @@ function CommonDesignFlyoutButton() {
   );
 }
 
+/** Rail button that opens the keyboard shortcut reference popover. */
+function ShortcutsFlyoutButton() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (ref.current?.contains(event.target as Node)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative flex flex-col items-center">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        title="Keyboard shortcuts"
+        aria-label="Keyboard shortcuts"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className={railButtonClass(open)}
+      >
+        <Keyboard className="size-[18px]" strokeWidth={1.75} />
+      </button>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Keyboard shortcuts"
+          className="absolute bottom-0 left-full z-30 ml-2 max-h-[min(75vh,34rem)] w-[min(34rem,calc(100vw-5rem))] overflow-y-auto rounded-xl border border-white/10 bg-[#171a21] p-2 shadow-[0_18px_45px_-15px_rgba(0,0,0,0.9)]"
+        >
+          <p className="px-1.5 pb-1.5 pt-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+            Keyboard shortcuts
+          </p>
+          <ul className="grid grid-cols-1 gap-x-5 gap-y-1 min-[760px]:grid-cols-2">
+            {EDITOR_SHORTCUTS.map(([keys, action]) => (
+              <li
+                key={keys}
+                className="flex min-w-0 items-center justify-between gap-3 rounded-md px-1.5 py-0.5 text-[11px]"
+              >
+                <span className="min-w-0 text-zinc-400">{action}</span>
+                <kbd className="shrink-0 rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-sans text-[10px] text-zinc-400">
+                  {keys}
+                </kbd>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ToolRail() {
   const activeTool = useEditorStore((state) => state.tool);
 
@@ -525,9 +593,14 @@ export function ToolRail() {
         trigger={<DrawingIcon className="size-[18px]" strokeWidth={1.75} />}
       />
 
-      <div className="mt-auto px-2 text-center text-[9px] leading-tight text-zinc-600">
-        <span className="block">Space</span>
-        <span className="block">to pan</span>
+      <div className="mt-auto flex flex-col items-center gap-2 pt-2">
+        <div role="group" aria-label="Help" className="flex flex-col items-center">
+          <ShortcutsFlyoutButton />
+        </div>
+        <div className="px-2 text-center text-[9px] leading-tight text-zinc-600">
+          <span className="block">Space</span>
+          <span className="block">to pan</span>
+        </div>
       </div>
     </nav>
   );

@@ -187,6 +187,11 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   (`T` top, `B` bottom, `C` horizontal center, `V` vertical center) apply to the
   current selection before tool letters; with nothing selected, `T`/`B`/`V`
   still switch tools.
+- The keyboard shortcut reference lives in `src/lib/editor/shortcuts.ts` and
+  opens from the **Keyboard shortcuts** button at the bottom of the left tool
+  rail (`ShortcutsFlyoutButton` in `tool-rail.tsx`); the right inspector does
+  not render a shortcut list. Keep that reference in sync when adding or
+  changing key bindings.
 - Workspace theme (dark/grey/light) and the size unit (px/mm/cm/in) are editor
   preferences stored in `localStorage`; they must never be saved into documents
   or exports. The unit drives the on-canvas size badges (shown while drawing a

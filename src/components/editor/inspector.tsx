@@ -117,38 +117,6 @@ const SHAPE_ICONS: Record<ShapeType, LucideIcon> = {
   qr: QrCode,
 };
 
-const SHORTCUTS: [string, string][] = [
-  ["V", "Select tool"],
-  ["H", "Pan tool"],
-  ["R", "Rectangle"],
-  ["O", "Ellipse"],
-  ["L", "Line"],
-  ["Y", "Polygon"],
-  ["S", "Star"],
-  ["P", "Pen tool"],
-  ["N", "Pencil"],
-  ["T", "Text"],
-  ["B", "Barcode"],
-  ["Q", "QR code"],
-  ["Enter", "Finish pen path"],
-  ["Space", "Pan canvas"],
-  ["Shift-click", "Add to selection"],
-  ["T / B / C / V", "Align selected: top / bottom / center / middle"],
-  ["Ctrl/⌘ G", "Group selection"],
-  ["Ctrl/⌘ ⇧ G", "Ungroup selection"],
-  ["Ctrl/⌘ C / X / V", "Copy, cut, paste"],
-  ["Ctrl/⌘ D", "Duplicate selection"],
-  ["Ctrl/⌘ A", "Select all layers"],
-  ["Ctrl/⌘ [ / ]", "Send back / bring forward"],
-  ["Right-click", "Canvas & layer actions"],
-  ["Ctrl/⌘ S", "Save design"],
-  ["Ctrl/⌘ O", "Open document"],
-  ["Ctrl/⌘ Z", "Undo"],
-  ["Ctrl+Enter", "Run AI prompt"],
-  ["0", "Fit artboard"],
-  ["1", "Actual size"],
-];
-
 export function Inspector() {
   const shapes = useEditorStore((state) => state.shapes);
   const selectedIds = useEditorStore((state) => state.selectedIds);
@@ -1910,25 +1878,6 @@ function DocumentPanel() {
             AI agent
           </button>
         </div>
-      </div>
-
-      <div>
-        <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
-          Shortcuts
-        </h3>
-        <ul className="space-y-1.5">
-          {SHORTCUTS.map(([keys, action]) => (
-            <li
-              key={keys}
-              className="flex items-center justify-between gap-3 text-[11px]"
-            >
-              <span className="text-zinc-500">{action}</span>
-              <kbd className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-sans text-[10px] text-zinc-400">
-                {keys}
-              </kbd>
-            </li>
-          ))}
-        </ul>
       </div>
 
       <p className="rounded-lg border border-[#ff6b57]/15 bg-[#ff6b57]/5 p-3 text-[11px] leading-relaxed text-zinc-400">
