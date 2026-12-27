@@ -27,8 +27,11 @@ export const MAX_BULK_TEMPLATE_PAGES = 100;
 
 export type BulkCodeKind = "qr" | "barcode";
 export type BulkPlacementMode = "grid" | "template";
-/** Places all generated codes together on one page or one code per page. */
-export type BulkPageMode = "single" | "separate";
+/**
+ * Fills each page with as many generated codes as fit and continues remaining
+ * rows on new pages, or places one code per page.
+ */
+export type BulkPageMode = "auto" | "separate";
 export type BulkDelimiter = "," | "\t" | ";";
 
 export type BulkItem = {
@@ -476,7 +479,7 @@ export function getBulkTemplateCodeShapes(
 
 /**
  * Reads the code size and style from the last visible template code of `kind`
- * so single-page template output matches the manually placed code exactly.
+ * so grid-laid template output matches the manually placed code exactly.
  */
 export function getBulkTemplateStyle(
   page: Pick<Page, "shapes"> | null | undefined,
@@ -575,20 +578,23 @@ export function buildBulkTemplatePages(
 }
 
 /**
- * Places every valid row on one page while keeping the template page's other
- * layers, artboard, groups and the placed code's measurements/style. The
- * generated codes are laid out using `layout` (built from `style`).
+ * Places one page of valid rows in a grid while keeping the template page's
+ * other layers, artboard, groups and placed code style. Rows are sliced by
+ * `pageIndex` at `layout.perPage`, so extra rows continue on cloned pages.
  */
-export function buildBulkTemplateSinglePage(
+export function buildBulkTemplateGridPage(
   templatePage: Pick<Page, "artboard" | "groups" | "shapes">,
   items: BulkItem[],
   kind: BulkCodeKind,
   layout: BulkGridLayout,
   style: BulkCodeStyle,
+  pageIndex = 0,
 ): BulkTemplatePage | null {
   const validItems = items.filter((item) => !item.error);
+  const start = pageIndex * layout.perPage;
+  const pageItems = validItems.slice(start, start + layout.perPage);
   if (
-    validItems.length === 0 ||
+    pageItems.length === 0 ||
     layout.error ||
     layout.perPage <= 0 ||
     getBulkTemplateCodeShapes(templatePage, kind).length === 0
@@ -596,8 +602,14 @@ export function buildBulkTemplateSinglePage(
     return null;
   }
 
-  const base = buildBulkTemplatePage(templatePage, validItems[0], kind);
-  const generated = buildBulkPageShapes(kind, validItems, 0, layout, style);
+  const base = buildBulkTemplatePage(templatePage, pageItems[0], kind);
+  const generated = buildBulkPageShapes(
+    kind,
+    validItems,
+    pageIndex,
+    layout,
+    style,
+  );
   return {
     artboard: base.artboard,
     groups: base.groups,
@@ -608,6 +620,45 @@ export function buildBulkTemplateSinglePage(
       ...generated,
     ],
   };
+}
+
+/**
+ * Builds every auto-flow page for a template layout: each page holds up to
+ * `layout.perPage` valid rows and remaining rows continue on cloned pages.
+ */
+export function buildBulkTemplateGridPages(
+  templatePage: Pick<Page, "artboard" | "groups" | "shapes">,
+  items: BulkItem[],
+  kind: BulkCodeKind,
+  layout: BulkGridLayout,
+  style: BulkCodeStyle,
+): BulkTemplatePage[] {
+  if (
+    layout.error ||
+    layout.perPage <= 0 ||
+    getBulkTemplateCodeShapes(templatePage, kind).length === 0
+  ) {
+    return [];
+  }
+
+  const validCount = items.filter((item) => !item.error).length;
+  if (validCount === 0) return [];
+  const pageCount = Math.ceil(validCount / layout.perPage);
+  const pages: BulkTemplatePage[] = [];
+
+  for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
+    const page = buildBulkTemplateGridPage(
+      templatePage,
+      items,
+      kind,
+      layout,
+      style,
+      pageIndex,
+    );
+    if (page) pages.push(page);
+  }
+
+  return pages;
 }
 
 /** Builds one page per valid row with the same grid measurements/style. */

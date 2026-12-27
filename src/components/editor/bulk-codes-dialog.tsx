@@ -37,10 +37,12 @@ import {
   MAX_BULK_TEMPLATE_PAGES,
   buildBulkItems,
   buildBulkPageShapes,
+  buildBulkPrintPages,
   buildBulkSeparatePages,
+  buildBulkTemplateGridPage,
+  buildBulkTemplateGridPages,
   buildBulkTemplatePage,
   buildBulkTemplatePages,
-  buildBulkTemplateSinglePage,
   computeBulkGrid,
   detectDelimiter,
   findUnknownTemplateFields,
@@ -195,7 +197,7 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
       .getState()
       .shapes.some((shape) => shape.type === initial.kind)
       ? "separate"
-      : "single",
+      : "auto",
   );
   const [kind, setKind] = useState<BulkCodeKind>(initial.kind);
   const [dataText, setDataText] = useState("");
@@ -372,12 +374,8 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
         : null,
     [placement, activePage, kind],
   );
-  const templateSingleLayout = useMemo(() => {
-    if (
-      placement !== "template" ||
-      pageMode !== "single" ||
-      !templateStyle
-    ) {
+  const templateGridLayout = useMemo(() => {
+    if (placement !== "template" || pageMode !== "auto" || !templateStyle) {
       return null;
     }
     return computeBulkGrid(
@@ -390,23 +388,13 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
 
   const modeLayout =
     placement === "grid"
-      ? pageMode === "single"
+      ? pageMode === "auto"
         ? layout
         : separateGridLayout
-      : pageMode === "single"
-        ? templateSingleLayout
+      : pageMode === "auto"
+        ? templateGridLayout
         : null;
   const layoutError = modeLayout?.error ?? null;
-  const singlePageCapacityError =
-    pageMode === "single" &&
-    selectedItems.length > 0 &&
-    modeLayout &&
-    !modeLayout.error &&
-    selectedItems.length > modeLayout.perPage
-      ? `Only ${modeLayout.perPage} ${
-          kind === "qr" ? "QR code" : "barcode"
-        }${modeLayout.perPage === 1 ? "" : "s"} fit on one page with the current layout (${selectedItems.length} selected). Adjust the size, margins, gaps or grid, or choose Separate pages.`
-      : null;
 
   const style: BulkCodeStyle = useMemo(
     () => ({
@@ -437,35 +425,39 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
     ],
   );
 
+  const perPagePreview =
+    modeLayout && !modeLayout.error && modeLayout.perPage > 0
+      ? modeLayout.perPage
+      : Math.max(1, selectedItems.length);
   const pageCount =
     selectedItems.length === 0
       ? 0
-      : pageMode === "single"
-        ? 1
-        : selectedItems.length;
+      : pageMode === "separate"
+        ? selectedItems.length
+        : Math.ceil(selectedItems.length / perPagePreview);
   const safePage = pageCount > 0 ? Math.min(page, pageCount) : 1;
-  const perPagePreview =
-    modeLayout && modeLayout.perPage > 0
-      ? modeLayout.perPage
-      : selectedItems.length;
   const pageItems =
-    pageMode === "single"
-      ? selectedItems.slice(0, perPagePreview)
-      : selectedItems.slice(safePage - 1, safePage);
+    pageMode === "separate"
+      ? selectedItems.slice(safePage - 1, safePage)
+      : selectedItems.slice(
+          (safePage - 1) * perPagePreview,
+          safePage * perPagePreview,
+        );
 
   const availableTemplatePages = Math.max(
     0,
     MAX_BULK_TEMPLATE_PAGES - pages.length + 1,
   );
+  const requiredDocumentPages =
+    pageMode === "separate" ? selectedItems.length : pageCount;
   const pageSlotsError =
-    pageMode === "separate" &&
     selectedItems.length > 0 &&
-    selectedItems.length > availableTemplatePages
-      ? `This document can add ${
-          availableTemplatePages === 1
-            ? "1 page"
-            : `${availableTemplatePages} pages`
-        } at its current size (${pages.length} of ${MAX_BULK_TEMPLATE_PAGES} pages used). Use fewer rows or export the PDF.`
+    requiredDocumentPages > availableTemplatePages
+      ? `This document supports up to ${MAX_BULK_TEMPLATE_PAGES} pages (${pages.length} used). ${
+          pageMode === "separate"
+            ? "Use fewer rows or export the PDF."
+            : "Increase codes per page, use fewer rows or export the PDF."
+        }`
       : null;
 
   const templatePreviewSvg = useMemo(() => {
@@ -478,13 +470,13 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
       return null;
     }
     const preview =
-      pageMode === "single"
-        ? templateStyle && templateSingleLayout
-          ? buildBulkTemplateSinglePage(
+      pageMode === "auto"
+        ? templateStyle && templateGridLayout
+          ? buildBulkTemplateGridPage(
               activePage,
               pageItems,
               kind,
-              templateSingleLayout,
+              templateGridLayout,
               templateStyle,
             )
           : null
@@ -500,7 +492,7 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
     activePage,
     templateShape,
     templateStyle,
-    templateSingleLayout,
+    templateGridLayout,
     pageItems,
     kind,
   ]);
@@ -515,7 +507,6 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
     validItems.length === 0 ||
     hasBlockingInvalid ||
     Boolean(layoutError) ||
-    Boolean(singlePageCapacityError) ||
     templateMissing;
   const insertBlocked = blocked || Boolean(pageSlotsError);
 
@@ -565,22 +556,26 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
         state.pages[0];
       if (!templatePage) return;
 
-      if (pageMode === "single") {
-        if (!templateStyle || !templateSingleLayout) return;
-        const generated = buildBulkTemplateSinglePage(
+      if (pageMode === "auto") {
+        if (!templateStyle || !templateGridLayout) return;
+        const generated = buildBulkTemplateGridPages(
           templatePage,
           selectedItems,
           kind,
-          templateSingleLayout,
+          templateGridLayout,
           templateStyle,
         );
-        if (!generated) return;
-        if (!state.applyTemplatePages([generated])) return;
+        if (generated.length === 0) return;
+        if (!state.applyTemplatePages(generated)) return;
 
         pushToast(
-          `Generated ${selectedItems.length} ${codeNoun}${
-            selectedItems.length === 1 ? "" : "s"
-          } on one page using the current page layout`,
+          generated.length === 1
+            ? `Generated ${selectedItems.length} ${codeNoun}${
+                selectedItems.length === 1 ? "" : "s"
+              } on one page using the current page layout`
+            : `Generated ${selectedItems.length} ${codeNoun}${
+                selectedItems.length === 1 ? "" : "s"
+              } across ${generated.length} pages using the current page layout`,
           "success",
         );
         close();
@@ -626,6 +621,47 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
       return;
     }
 
+    if (pageCount > 1) {
+      const currentPage =
+        state.pages.find((item) => item.id === state.activePageId) ??
+        state.pages[0];
+      if (!currentPage) return;
+      const gridPages = buildBulkPrintPages(
+        kind,
+        selectedItems,
+        layout,
+        style,
+        artboard,
+      );
+      if (gridPages.length === 0) return;
+      const generated = gridPages.map((gridPage, index) =>
+        index === 0
+          ? {
+              artboard: { ...currentPage.artboard },
+              groups: structuredClone(currentPage.groups),
+              shapes: [
+                ...structuredClone(currentPage.shapes),
+                ...gridPage.shapes,
+              ],
+            }
+          : {
+              artboard: { ...gridPage.artboard },
+              groups: [],
+              shapes: gridPage.shapes,
+            },
+      );
+      if (!state.applyTemplatePages(generated)) return;
+
+      pushToast(
+        `Generated ${selectedItems.length} ${codeNoun}${
+          selectedItems.length === 1 ? "" : "s"
+        } across ${generated.length} pages (${perPagePreview} per page)`,
+        "success",
+      );
+      close();
+      return;
+    }
+
     const shapesToInsert = buildBulkPageShapes(
       kind,
       selectedItems,
@@ -664,18 +700,18 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
       const pdfPages = (() => {
         if (placement === "template") {
           if (!activePage) return [];
-          if (pageMode === "single") {
-            if (!templateStyle || !templateSingleLayout) return [];
-            const generated = buildBulkTemplateSinglePage(
+          if (pageMode === "auto") {
+            if (!templateStyle || !templateGridLayout) return [];
+            return buildBulkTemplateGridPages(
               activePage,
               selectedItems,
               kind,
-              templateSingleLayout,
+              templateGridLayout,
               templateStyle,
-            );
-            return generated
-              ? [{ artboard: generated.artboard, shapes: generated.shapes }]
-              : [];
+            ).map((generated) => ({
+              artboard: generated.artboard,
+              shapes: generated.shapes,
+            }));
           }
           return buildBulkTemplatePages(activePage, selectedItems, kind).map(
             (generated) => ({
@@ -685,15 +721,14 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
           );
         }
 
-        if (pageMode === "single") {
-          const shapes = buildBulkPageShapes(
+        if (pageMode === "auto") {
+          return buildBulkPrintPages(
             kind,
             selectedItems,
-            0,
             layout,
             style,
+            artboard,
           );
-          return shapes.length > 0 ? [{ artboard, shapes }] : [];
         }
 
         return buildBulkSeparatePages(
@@ -828,26 +863,26 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
                   Page output
                 </h3>
                 <p className="mb-2 text-[11px] text-zinc-400">
-                  Should all generated codes share one page or each get a
-                  separate page?
+                  Fill each page with as many codes as fit, or give every code
+                  its own page?
                 </p>
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
-                      setPageMode("single");
+                      setPageMode("auto");
                       setPage(1);
                     }}
-                    aria-pressed={pageMode === "single"}
+                    aria-pressed={pageMode === "auto"}
                     className={`flex min-h-12 flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors ${
-                      pageMode === "single"
+                      pageMode === "auto"
                         ? "border-[#ff6b57] bg-[#ff6b57]/15 text-[#ff9d8f]"
                         : "border-white/5 bg-white/[0.02] text-zinc-400 hover:border-white/10 hover:bg-white/[0.06] hover:text-white"
                     }`}
                   >
-                    <span className="text-xs font-medium">Single page</span>
+                    <span className="text-xs font-medium">Auto pages</span>
                     <span className="mt-0.5 text-[10px] text-zinc-500">
-                      All codes together on one page
+                      Fill each page, continue on new pages
                     </span>
                   </button>
                   <button
@@ -1272,11 +1307,11 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
 
                 <p className="mt-2 text-[10px] leading-relaxed text-zinc-500">
                   {placement === "template"
-                    ? pageMode === "single"
-                      ? "Keeps the current page's other layers and code style, then places every row in a grid on this page."
+                    ? pageMode === "auto"
+                      ? "Keeps the current page's other layers and code style, fills this page with a grid, and continues remaining rows on new pages cloned from this page."
                       : "Clones the current page for every data row, keeping its measurements, all layers and the placed code's exact position, size and style."
-                    : pageMode === "single"
-                      ? "Centers a grid of all codes on one page. Margins and gaps are measured in pixels at 96 DPI."
+                    : pageMode === "auto"
+                      ? "Centers a grid of codes on each page and continues remaining codes on new pages. Margins and gaps are measured in pixels at 96 DPI."
                       : "Places one code per page, centered with the page margin at the configured code size and style (96 DPI pixels)."}
                 </p>
 
@@ -1305,8 +1340,8 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
                           <p className="mt-1 text-emerald-200/70">
                             Current page: {artboard.width} × {artboard.height}{" "}
                             px.{" "}
-                            {pageMode === "single"
-                              ? "All rows are arranged in a grid on this page using the placed code's size and style."
+                            {pageMode === "auto"
+                              ? "Rows fill a grid on this page using the placed code's size and style; extra rows continue on new pages cloned from this page."
                               : "One page per data row, inserted after this page."}
                           </p>
                         </div>
@@ -1332,19 +1367,19 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
                   </div>
                 )}
 
-                {(placement === "grid" || pageMode === "single") && (
+                {(placement === "grid" || pageMode === "auto") && (
                   <>
                     <p className="mt-2.5 text-[10px] text-zinc-500">
                       Page: {artboard.width} × {artboard.height} px.
                     </p>
 
-                    {pageMode === "single" ? (
+                    {pageMode === "auto" ? (
                       <>
                         {placement === "template" && templateShape && (
                           <p className="mt-1.5 text-[10px] leading-relaxed text-zinc-500">
                             Arrangement grid uses the template code&apos;s size
                             and style. Adjust margins, gaps or rows/columns to
-                            fit all codes on this page.
+                            change how many codes fit on each page.
                           </p>
                         )}
                         <div className="mt-2 grid grid-cols-3 gap-2">
@@ -1412,8 +1447,22 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
                           <p className="mt-2.5 text-[10px] text-zinc-500">
                             {modeLayout.columns} × {modeLayout.rows} grid ·{" "}
                             {modeLayout.perPage}{" "}
-                            {modeLayout.perPage === 1 ? "code fits" : "codes fit"}{" "}
-                            on one page
+                            {modeLayout.perPage === 1
+                              ? "code per page"
+                              : "codes per page"}
+                            {!modeLayout.error && selectedItems.length > 0
+                              ? ` · ${selectedItems.length} ${
+                                  selectedItems.length === 1 ? "row" : "rows"
+                                } across ${Math.ceil(
+                                  selectedItems.length / modeLayout.perPage,
+                                )} ${
+                                  Math.ceil(
+                                    selectedItems.length / modeLayout.perPage,
+                                  ) === 1
+                                    ? "page"
+                                    : "pages"
+                                }`
+                              : ""}
                           </p>
                         )}
                       </>
@@ -1437,12 +1486,6 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
                     {layoutError && (
                       <p role="alert" className="mt-1.5 text-[10px] text-red-300">
                         {layoutError}
-                      </p>
-                    )}
-
-                    {singlePageCapacityError && (
-                      <p role="alert" className="mt-1.5 text-[10px] text-red-300">
-                        {singlePageCapacityError}
                       </p>
                     )}
 
@@ -1590,20 +1633,25 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
                 </h3>
                 <ul className="space-y-1.5 text-[11px] leading-relaxed text-zinc-400">
                   {placement === "template" ? (
-                    pageMode === "single" ? (
+                    pageMode === "auto" ? (
                       <>
                         <li>
                           <span className="text-zinc-200">
-                            Generate on this page
+                            {pageCount > 1
+                              ? `Generate ${pageCount} pages`
+                              : "Generate on this page"}
                           </span>{" "}
                           replaces the visible code layers with every row laid
-                          out in a grid, keeping the page&apos;s other layers,
-                          artboard and placed code style in one undo step.
+                          out in a grid, filling this page and continuing
+                          remaining rows on cloned pages while keeping the
+                          page&apos;s other layers, artboard and placed code
+                          style in one undo step.
                         </li>
                         <li>
                           <span className="text-zinc-200">Download PDF</span>{" "}
-                          exports one page with all codes using the template
-                          style and measurements.
+                          exports {pageCount > 1 ? `${pageCount} pages` : "one page"}{" "}
+                          with all codes using the template style and
+                          measurements.
                         </li>
                       </>
                     ) : (
@@ -1621,17 +1669,23 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
                         </li>
                       </>
                     )
-                  ) : pageMode === "single" ? (
+                  ) : pageMode === "auto" ? (
                     <>
                       <li>
-                        <span className="text-zinc-200">Insert on canvas</span>{" "}
-                        adds all codes to the current page as grouped, editable
-                        vector layers with one undo step.
+                        <span className="text-zinc-200">
+                          {pageCount > 1
+                            ? `Generate ${pageCount} pages`
+                            : "Insert on canvas"}
+                        </span>{" "}
+                        {pageCount > 1
+                          ? "fills each page with a grid of editable vector layers, continuing remaining codes on new pages, in one undo step."
+                          : "adds all codes to the current page as grouped, editable vector layers with one undo step."}
                       </li>
                       <li>
                         <span className="text-zinc-200">Download PDF</span>{" "}
-                        exports one page with all codes as true vector paths at
-                        the current page size.
+                        exports {pageCount > 1 ? `${pageCount} pages` : "one page"}{" "}
+                        with all codes as true vector paths at the current page
+                        size.
                       </li>
                     </>
                   ) : (
@@ -1659,15 +1713,19 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
         <div className="flex shrink-0 flex-col gap-3 border-t border-white/5 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[10px] leading-relaxed text-zinc-500">
             {pageSlotsError && !busy
-              ? `Page limit reached — PDF export still works, or reduce the rows to ${availableTemplatePages}.`
+              ? pageMode === "separate"
+                ? `Page limit reached — PDF export still works, or reduce the rows to ${availableTemplatePages}.`
+                : "Page limit reached — PDF export still works, or increase codes per page or reduce rows."
               : blocked && !busy
                 ? "Fix the issues above to generate codes."
-                : pageMode === "single"
+                : pageMode === "auto"
                   ? `${selectedItems.length} ${
                       selectedItems.length === 1 ? "label" : "labels"
-                    } ready · all on one ${artboard.width} × ${
+                    } ready · ${pageCount} ${
+                      pageCount === 1 ? "page" : "pages"
+                    } of up to ${perPagePreview} · ${artboard.width} × ${
                       artboard.height
-                    } px page`
+                    } px`
                   : `${selectedItems.length} ${
                       selectedItems.length === 1 ? "label" : "labels"
                     } ready · one page each · ${artboard.width} × ${
@@ -1705,8 +1763,10 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
             >
               <Plus className="size-3.5" strokeWidth={2} />
               {placement === "template"
-                ? pageMode === "single"
-                  ? "Generate on this page"
+                ? pageMode === "auto"
+                  ? pageCount > 1
+                    ? `Generate ${pageCount} pages`
+                    : "Generate on this page"
                   : `Generate ${pageCount} ${
                       pageCount === 1 ? "page" : "pages"
                     }`
@@ -1714,7 +1774,9 @@ function DialogBody({ initialKind }: { initialKind: BulkCodeKind | null }) {
                   ? `Generate ${pageCount} ${
                       pageCount === 1 ? "page" : "pages"
                     }`
-                  : `Insert ${pageItems.length} on canvas`}
+                  : pageCount > 1
+                    ? `Generate ${pageCount} pages`
+                    : `Insert ${pageItems.length} on canvas`}
             </button>
           </div>
         </div>
