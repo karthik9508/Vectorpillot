@@ -243,13 +243,23 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 - Keep canvas rendering, SVG export and PDF export consistent; codes, text and
   paths are drawn as real vectors, never flattened bitmaps.
 - Bulk QR/barcode generation (`bulk-codes.ts`, `bulk-codes-dialog.tsx`) has two
-  placement modes: **Template page** clones the active page for every valid data
-  row (replacing the visible code layers of the chosen kind with the row's
-  value while preserving the page size, all other layers, and each code's
-  position/size/style) and applies the result in one history batch through
-  `applyTemplatePages`; **Sheet grid** keeps the existing margins/gaps grid
-  insert and multipage PDF export. Template mode is the default when the active
-  page contains a QR/barcode layer.
+  layout sources and an explicit **Page output** choice (Single page vs Separate
+  pages). **Template page** source reads the placed code's geometry/style from
+  the active page; **Sheet grid** uses margins/gaps/auto-fit or fixed
+  rows/columns. **Single page** puts every valid row on one page (template
+  source keeps the page's other layers and code style and grids all rows on
+  that page; grid source requires all rows to fit the grid and errors
+  otherwise). **Separate pages** puts one code per page with identical
+  measurements/layout: template source clones the active page for every row
+  (replacing visible code layers of the chosen kind with the row's value while
+  preserving the page size, other layers, and code position/size/style), while
+  sheet-grid source builds centered one-code pages. Generated pages are applied
+  in one history batch via `applyTemplatePages`; single-page grid inserts all
+  codes on the current page in one undo step. Defaults follow the existing
+  page: template + separate pages when the active page contains a QR/barcode
+  layer, otherwise sheet grid + single page. The 100-page document limit applies
+  only to separate pages, while PDF export still covers every row when the
+  limit is exceeded.
 - Image tracing (`src/lib/editor/trace.ts`, `image-trace-panel.tsx`) produces
   ordinary closed Bézier `PathShape` layers in one history batch and is purely
   client-side. Keep it self-contained (no server route or upload), cap path and

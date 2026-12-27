@@ -37,20 +37,23 @@ import {
   MAX_BULK_TEMPLATE_PAGES,
   buildBulkItems,
   buildBulkPageShapes,
-  buildBulkPrintPages,
+  buildBulkSeparatePages,
   buildBulkTemplatePage,
   buildBulkTemplatePages,
+  buildBulkTemplateSinglePage,
   computeBulkGrid,
   detectDelimiter,
   findUnknownTemplateFields,
   getBulkFieldNames,
   getBulkTemplateCodeShapes,
+  getBulkTemplateStyle,
   guessHasHeader,
   parseBulkText,
   type BulkCodeKind,
   type BulkCodeStyle,
   type BulkDelimiter,
   type BulkItem,
+  type BulkPageMode,
   type BulkPlacementMode,
 } from "@/lib/editor/bulk-codes";
 import {
@@ -179,6 +182,13 @@ function DialogBody() {
       ? "template"
       : "grid";
   });
+  const [pageMode, setPageMode] = useState<BulkPageMode>(() =>
+    useEditorStore
+      .getState()
+      .shapes.some((shape) => shape.type === "qr" || shape.type === "barcode")
+      ? "separate"
+      : "single",
+  );
   const [kind, setKind] = useState<BulkCodeKind>(initial.kind);
   const [dataText, setDataText] = useState("");
   const [delimiterMode, setDelimiterMode] = useState<DelimiterMode>("auto");
@@ -319,18 +329,76 @@ function DialogBody() {
     Number.isFinite(requestedHeight) ? requestedHeight : minHeight,
   );
 
+  const gridSettings = useMemo(
+    () => ({
+      margin,
+      gapX,
+      gapY,
+      autoGrid,
+      columns,
+      rows,
+    }),
+    [margin, gapX, gapY, autoGrid, columns, rows],
+  );
+
   const layout = useMemo(
+    () => computeBulkGrid(artboard, codeWidth, codeHeight, gridSettings),
+    [artboard, codeWidth, codeHeight, gridSettings],
+  );
+  // Separate-page grid output puts one code per page, centered with the same
+  // margin and style so every page keeps identical measurements.
+  const separateGridLayout = useMemo(
     () =>
       computeBulkGrid(artboard, codeWidth, codeHeight, {
-        margin,
-        gapX,
-        gapY,
-        autoGrid,
-        columns,
-        rows,
+        ...gridSettings,
+        autoGrid: false,
+        columns: 1,
+        rows: 1,
       }),
-    [artboard, codeWidth, codeHeight, margin, gapX, gapY, autoGrid, columns, rows],
+    [artboard, codeWidth, codeHeight, gridSettings],
   );
+  const templateStyle = useMemo(
+    () =>
+      placement === "template"
+        ? getBulkTemplateStyle(activePage, kind)
+        : null,
+    [placement, activePage, kind],
+  );
+  const templateSingleLayout = useMemo(() => {
+    if (
+      placement !== "template" ||
+      pageMode !== "single" ||
+      !templateStyle
+    ) {
+      return null;
+    }
+    return computeBulkGrid(
+      artboard,
+      templateStyle.width,
+      templateStyle.height,
+      gridSettings,
+    );
+  }, [placement, pageMode, templateStyle, artboard, gridSettings]);
+
+  const modeLayout =
+    placement === "grid"
+      ? pageMode === "single"
+        ? layout
+        : separateGridLayout
+      : pageMode === "single"
+        ? templateSingleLayout
+        : null;
+  const layoutError = modeLayout?.error ?? null;
+  const singlePageCapacityError =
+    pageMode === "single" &&
+    selectedItems.length > 0 &&
+    modeLayout &&
+    !modeLayout.error &&
+    selectedItems.length > modeLayout.perPage
+      ? `Only ${modeLayout.perPage} ${
+          kind === "qr" ? "QR code" : "barcode"
+        }${modeLayout.perPage === 1 ? "" : "s"} fit on one page with the current layout (${selectedItems.length} selected). Adjust the size, margins, gaps or grid, or choose Separate pages.`
+      : null;
 
   const style: BulkCodeStyle = useMemo(
     () => ({
@@ -364,30 +432,31 @@ function DialogBody() {
   const pageCount =
     selectedItems.length === 0
       ? 0
-      : placement === "template"
-        ? selectedItems.length
-        : layout.perPage > 0
-          ? Math.ceil(selectedItems.length / layout.perPage)
-          : 0;
+      : pageMode === "single"
+        ? 1
+        : selectedItems.length;
   const safePage = pageCount > 0 ? Math.min(page, pageCount) : 1;
-  const pageStart = (safePage - 1) * layout.perPage;
+  const perPagePreview =
+    modeLayout && modeLayout.perPage > 0
+      ? modeLayout.perPage
+      : selectedItems.length;
   const pageItems =
-    placement === "template"
-      ? selectedItems.slice(safePage - 1, safePage)
-      : selectedItems.slice(pageStart, pageStart + layout.perPage);
+    pageMode === "single"
+      ? selectedItems.slice(0, perPagePreview)
+      : selectedItems.slice(safePage - 1, safePage);
 
   const availableTemplatePages = Math.max(
     0,
     MAX_BULK_TEMPLATE_PAGES - pages.length + 1,
   );
-  const templateSlotsError =
-    placement === "template" &&
+  const pageSlotsError =
+    pageMode === "separate" &&
     selectedItems.length > 0 &&
     selectedItems.length > availableTemplatePages
       ? `This document can add ${
           availableTemplatePages === 1
-            ? "1 template page"
-            : `${availableTemplatePages} template pages`
+            ? "1 page"
+            : `${availableTemplatePages} pages`
         } at its current size (${pages.length} of ${MAX_BULK_TEMPLATE_PAGES} pages used). Use fewer rows or export the PDF.`
       : null;
 
@@ -400,12 +469,33 @@ function DialogBody() {
     ) {
       return null;
     }
-    const preview = buildBulkTemplatePage(activePage, pageItems[0], kind);
+    const preview =
+      pageMode === "single"
+        ? templateStyle && templateSingleLayout
+          ? buildBulkTemplateSinglePage(
+              activePage,
+              pageItems,
+              kind,
+              templateSingleLayout,
+              templateStyle,
+            )
+          : null
+        : buildBulkTemplatePage(activePage, pageItems[0], kind);
+    if (!preview) return null;
     return buildSvgDocument(preview.shapes, preview.artboard).replace(
       /^<\?xml[^>]*>\s*/,
       "",
     );
-  }, [placement, activePage, templateShape, pageItems, kind]);
+  }, [
+    placement,
+    pageMode,
+    activePage,
+    templateShape,
+    templateStyle,
+    templateSingleLayout,
+    pageItems,
+    kind,
+  ]);
 
   const dataError = tooManyRows
     ? `Bulk generation supports up to ${MAX_BULK_ROWS} rows at a time (${dataRowCount} found).`
@@ -416,9 +506,10 @@ function DialogBody() {
     items.length === 0 ||
     validItems.length === 0 ||
     hasBlockingInvalid ||
-    (placement === "grid" && Boolean(layout.error)) ||
+    Boolean(layoutError) ||
+    Boolean(singlePageCapacityError) ||
     templateMissing;
-  const insertBlocked = blocked || Boolean(templateSlotsError);
+  const insertBlocked = blocked || Boolean(pageSlotsError);
 
   const uniqueErrors = invalidItems
     .filter((item) => !item.error?.startsWith("Unknown field"))
@@ -457,13 +548,36 @@ function DialogBody() {
 
   const handleInsert = () => {
     if (insertBlocked || pageCount === 0) return;
+    const state = useEditorStore.getState();
+    const codeNoun = kind === "qr" ? "QR code" : "barcode";
 
     if (placement === "template") {
-      const state = useEditorStore.getState();
       const templatePage =
         state.pages.find((item) => item.id === state.activePageId) ??
         state.pages[0];
       if (!templatePage) return;
+
+      if (pageMode === "single") {
+        if (!templateStyle || !templateSingleLayout) return;
+        const generated = buildBulkTemplateSinglePage(
+          templatePage,
+          selectedItems,
+          kind,
+          templateSingleLayout,
+          templateStyle,
+        );
+        if (!generated) return;
+        if (!state.applyTemplatePages([generated])) return;
+
+        pushToast(
+          `Generated ${selectedItems.length} ${codeNoun}${
+            selectedItems.length === 1 ? "" : "s"
+          } on one page using the current page layout`,
+          "success",
+        );
+        close();
+        return;
+      }
 
       const generated = buildBulkTemplatePages(
         templatePage,
@@ -474,9 +588,30 @@ function DialogBody() {
       if (!state.applyTemplatePages(generated)) return;
 
       pushToast(
-        `Generated ${generated.length} ${
-          kind === "qr" ? "QR code" : "barcode"
-        } ${generated.length === 1 ? "page" : "pages"} using the current page layout`,
+        `Generated ${generated.length} ${codeNoun} ${
+          generated.length === 1 ? "page" : "pages"
+        } using the current page layout`,
+        "success",
+      );
+      close();
+      return;
+    }
+
+    if (pageMode === "separate") {
+      const generated = buildBulkSeparatePages(
+        kind,
+        selectedItems,
+        separateGridLayout,
+        style,
+        artboard,
+      );
+      if (generated.length === 0) return;
+      if (!state.applyTemplatePages(generated)) return;
+
+      pushToast(
+        `Generated ${generated.length} ${codeNoun} ${
+          generated.length === 1 ? "page" : "pages"
+        } with one code per page`,
         "success",
       );
       close();
@@ -486,22 +621,21 @@ function DialogBody() {
     const shapesToInsert = buildBulkPageShapes(
       kind,
       selectedItems,
-      safePage - 1,
+      0,
       layout,
       style,
     );
     if (shapesToInsert.length === 0) return;
 
-    const state = useEditorStore.getState();
     state.checkpoint();
     state.addShapes(
       shapesToInsert,
-      `Bulk ${kind === "qr" ? "QR codes" : "barcodes"} page ${safePage}`,
+      `Bulk ${kind === "qr" ? "QR codes" : "barcodes"}`,
     );
     pushToast(
-      `Added ${shapesToInsert.length} ${
-        kind === "qr" ? "QR code" : "barcode"
-      }${shapesToInsert.length === 1 ? "" : "s"} to the canvas`,
+      `Added ${shapesToInsert.length} ${codeNoun}${
+        shapesToInsert.length === 1 ? "" : "s"
+      } to the current page`,
       "success",
     );
     close();
@@ -519,23 +653,52 @@ function DialogBody() {
         return;
       }
 
-      const pdfPages =
-        placement === "template"
-          ? activePage
-            ? buildBulkTemplatePages(activePage, selectedItems, kind).map(
-                (generated) => ({
-                  artboard: generated.artboard,
-                  shapes: generated.shapes,
-                }),
-              )
-            : []
-          : buildBulkPrintPages(
-              kind,
+      const pdfPages = (() => {
+        if (placement === "template") {
+          if (!activePage) return [];
+          if (pageMode === "single") {
+            if (!templateStyle || !templateSingleLayout) return [];
+            const generated = buildBulkTemplateSinglePage(
+              activePage,
               selectedItems,
-              layout,
-              style,
-              artboard,
+              kind,
+              templateSingleLayout,
+              templateStyle,
             );
+            return generated
+              ? [{ artboard: generated.artboard, shapes: generated.shapes }]
+              : [];
+          }
+          return buildBulkTemplatePages(activePage, selectedItems, kind).map(
+            (generated) => ({
+              artboard: generated.artboard,
+              shapes: generated.shapes,
+            }),
+          );
+        }
+
+        if (pageMode === "single") {
+          const shapes = buildBulkPageShapes(
+            kind,
+            selectedItems,
+            0,
+            layout,
+            style,
+          );
+          return shapes.length > 0 ? [{ artboard, shapes }] : [];
+        }
+
+        return buildBulkSeparatePages(
+          kind,
+          selectedItems,
+          separateGridLayout,
+          style,
+          artboard,
+        ).map((generated) => ({
+          artboard: generated.artboard,
+          shapes: generated.shapes,
+        }));
+      })();
       if (pdfPages.length === 0) return;
 
       const filename = await exportPdfPagesFile(
@@ -560,13 +723,15 @@ function DialogBody() {
 
   const toggleAutoGrid = (checked: boolean) => {
     if (!checked) {
-      setColumns(layout.columns);
-      setRows(layout.rows);
+      const activeLayout = modeLayout ?? layout;
+      setColumns(activeLayout.columns);
+      setRows(activeLayout.rows);
     }
     setAutoGrid(checked);
   };
 
   const barcodeOption = barcodeFormatOption(barFormat);
+  const gridPreviewLayout = modeLayout ?? layout;
 
   return (
     <div
@@ -646,6 +811,54 @@ function DialogBody() {
                   >
                     <Barcode className="size-3.5" strokeWidth={1.75} />
                     Barcode
+                  </button>
+                </div>
+              </section>
+
+              <section className="rounded-xl border border-white/5 bg-white/[0.02] p-3.5">
+                <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
+                  Page output
+                </h3>
+                <p className="mb-2 text-[11px] text-zinc-400">
+                  Should all generated codes share one page or each get a
+                  separate page?
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPageMode("single");
+                      setPage(1);
+                    }}
+                    aria-pressed={pageMode === "single"}
+                    className={`flex min-h-12 flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors ${
+                      pageMode === "single"
+                        ? "border-[#ff6b57] bg-[#ff6b57]/15 text-[#ff9d8f]"
+                        : "border-white/5 bg-white/[0.02] text-zinc-400 hover:border-white/10 hover:bg-white/[0.06] hover:text-white"
+                    }`}
+                  >
+                    <span className="text-xs font-medium">Single page</span>
+                    <span className="mt-0.5 text-[10px] text-zinc-500">
+                      All codes together on one page
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPageMode("separate");
+                      setPage(1);
+                    }}
+                    aria-pressed={pageMode === "separate"}
+                    className={`flex min-h-12 flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors ${
+                      pageMode === "separate"
+                        ? "border-[#ff6b57] bg-[#ff6b57]/15 text-[#ff9d8f]"
+                        : "border-white/5 bg-white/[0.02] text-zinc-400 hover:border-white/10 hover:bg-white/[0.06] hover:text-white"
+                    }`}
+                  >
+                    <span className="text-xs font-medium">Separate pages</span>
+                    <span className="mt-0.5 text-[10px] text-zinc-500">
+                      One code per page, same layout
+                    </span>
                   </button>
                 </div>
               </section>
@@ -1051,11 +1264,15 @@ function DialogBody() {
 
                 <p className="mt-2 text-[10px] leading-relaxed text-zinc-500">
                   {placement === "template"
-                    ? "Clones the current page for every data row, keeping its measurements, all layers and the placed code's exact position, size and style."
-                    : "Centers a grid of codes on each page. Margins and gaps are measured in pixels at 96 DPI."}
+                    ? pageMode === "single"
+                      ? "Keeps the current page's other layers and code style, then places every row in a grid on this page."
+                      : "Clones the current page for every data row, keeping its measurements, all layers and the placed code's exact position, size and style."
+                    : pageMode === "single"
+                      ? "Centers a grid of all codes on one page. Margins and gaps are measured in pixels at 96 DPI."
+                      : "Places one code per page, centered with the page margin at the configured code size and style (96 DPI pixels)."}
                 </p>
 
-                {placement === "template" ? (
+                {placement === "template" && (
                   <div className="mt-3 space-y-2">
                     {templateShape ? (
                       <>
@@ -1079,15 +1296,18 @@ function DialogBody() {
                           </p>
                           <p className="mt-1 text-emerald-200/70">
                             Current page: {artboard.width} × {artboard.height}{" "}
-                            px. One page per data row, inserted after this page.
+                            px.{" "}
+                            {pageMode === "single"
+                              ? "All rows are arranged in a grid on this page using the placed code's size and style."
+                              : "One page per data row, inserted after this page."}
                           </p>
                         </div>
-                        {templateSlotsError && (
+                        {pageSlotsError && (
                           <p
                             role="alert"
                             className="text-[10px] leading-relaxed text-red-300"
                           >
-                            {templateSlotsError}
+                            {pageSlotsError}
                           </p>
                         )}
                       </>
@@ -1102,79 +1322,125 @@ function DialogBody() {
                       </p>
                     )}
                   </div>
-                ) : (
+                )}
+
+                {(placement === "grid" || pageMode === "single") && (
                   <>
                     <p className="mt-2.5 text-[10px] text-zinc-500">
                       Page: {artboard.width} × {artboard.height} px.
                     </p>
 
-                    <div className="mt-2 grid grid-cols-3 gap-2">
-                      <NumberField
-                        label="Margin"
-                        ariaLabel="Page margin"
-                        value={margin}
-                        min={0}
-                        max={Math.floor(Math.min(artboard.width, artboard.height) / 2)}
-                        onChange={setMargin}
-                      />
-                      <NumberField
-                        label="Gap X"
-                        ariaLabel="Horizontal gap"
-                        value={gapX}
-                        min={0}
-                        max={4000}
-                        onChange={setGapX}
-                      />
-                      <NumberField
-                        label="Gap Y"
-                        ariaLabel="Vertical gap"
-                        value={gapY}
-                        min={0}
-                        max={4000}
-                        onChange={setGapY}
-                      />
-                    </div>
+                    {pageMode === "single" ? (
+                      <>
+                        {placement === "template" && templateShape && (
+                          <p className="mt-1.5 text-[10px] leading-relaxed text-zinc-500">
+                            Arrangement grid uses the template code&apos;s size
+                            and style. Adjust margins, gaps or rows/columns to
+                            fit all codes on this page.
+                          </p>
+                        )}
+                        <div className="mt-2 grid grid-cols-3 gap-2">
+                          <NumberField
+                            label="Margin"
+                            ariaLabel="Page margin"
+                            value={margin}
+                            min={0}
+                            max={Math.floor(Math.min(artboard.width, artboard.height) / 2)}
+                            onChange={setMargin}
+                          />
+                          <NumberField
+                            label="Gap X"
+                            ariaLabel="Horizontal gap"
+                            value={gapX}
+                            min={0}
+                            max={4000}
+                            onChange={setGapX}
+                          />
+                          <NumberField
+                            label="Gap Y"
+                            ariaLabel="Vertical gap"
+                            value={gapY}
+                            min={0}
+                            max={4000}
+                            onChange={setGapY}
+                          />
+                        </div>
 
-                    <label className="mt-2.5 flex items-center gap-2 text-[11px] text-zinc-400">
-                      <input
-                        type="checkbox"
-                        checked={autoGrid}
-                        onChange={(event) => toggleAutoGrid(event.target.checked)}
-                        aria-label="Auto-fit grid"
-                        className="size-3.5 accent-[#ff6b57]"
-                      />
-                      Auto-fit columns &amp; rows
-                    </label>
+                        <label className="mt-2.5 flex items-center gap-2 text-[11px] text-zinc-400">
+                          <input
+                            type="checkbox"
+                            checked={autoGrid}
+                            onChange={(event) =>
+                              toggleAutoGrid(event.target.checked)
+                            }
+                            aria-label="Auto-fit grid"
+                            className="size-3.5 accent-[#ff6b57]"
+                          />
+                          Auto-fit columns &amp; rows
+                        </label>
 
-                    {!autoGrid && (
-                      <div className="mt-2.5 grid grid-cols-2 gap-2">
+                        {!autoGrid && (
+                          <div className="mt-2.5 grid grid-cols-2 gap-2">
+                            <NumberField
+                              label="Columns"
+                              ariaLabel="Grid columns"
+                              value={columns}
+                              min={1}
+                              max={50}
+                              onChange={(value) => setColumns(Math.round(value))}
+                            />
+                            <NumberField
+                              label="Rows"
+                              ariaLabel="Grid rows"
+                              value={rows}
+                              min={1}
+                              max={50}
+                              onChange={(value) => setRows(Math.round(value))}
+                            />
+                          </div>
+                        )}
+
+                        {modeLayout && (
+                          <p className="mt-2.5 text-[10px] text-zinc-500">
+                            {modeLayout.columns} × {modeLayout.rows} grid ·{" "}
+                            {modeLayout.perPage}{" "}
+                            {modeLayout.perPage === 1 ? "code fits" : "codes fit"}{" "}
+                            on one page
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <div className="mt-2 max-w-[200px]">
                         <NumberField
-                          label="Columns"
-                          ariaLabel="Grid columns"
-                          value={columns}
-                          min={1}
-                          max={50}
-                          onChange={(value) => setColumns(Math.round(value))}
+                          label="Margin"
+                          ariaLabel="Page margin"
+                          value={margin}
+                          min={0}
+                          max={Math.floor(Math.min(artboard.width, artboard.height) / 2)}
+                          onChange={setMargin}
                         />
-                        <NumberField
-                          label="Rows"
-                          ariaLabel="Grid rows"
-                          value={rows}
-                          min={1}
-                          max={50}
-                          onChange={(value) => setRows(Math.round(value))}
-                        />
+                        <p className="mt-2.5 text-[10px] text-zinc-500">
+                          One code per page · {selectedItems.length}{" "}
+                          {selectedItems.length === 1 ? "page" : "pages"}
+                        </p>
                       </div>
                     )}
 
-                    <p className="mt-2.5 text-[10px] text-zinc-500">
-                      {layout.columns} × {layout.rows} grid · {layout.perPage}{" "}
-                      {layout.perPage === 1 ? "code" : "codes"} per page
-                    </p>
-
-                    {layout.error && (
+                    {layoutError && (
                       <p role="alert" className="mt-1.5 text-[10px] text-red-300">
-                        {layout.error}
+                        {layoutError}
+                      </p>
+                    )}
+
+                    {singlePageCapacityError && (
+                      <p role="alert" className="mt-1.5 text-[10px] text-red-300">
+                        {singlePageCapacityError}
+                      </p>
+                    )}
+
+                    {pageMode === "separate" && pageSlotsError && (
+                      <p role="alert" className="mt-1.5 text-[10px] text-red-300">
+                        {pageSlotsError}
                       </p>
                     )}
                   </>
@@ -1245,18 +1511,27 @@ function DialogBody() {
                               ? `Place a ${
                                   kind === "qr" ? "QR code" : "barcode"
                                 } on the current page to preview the template.`
-                              : items.length === 0
-                                ? "Paste or load data to preview the template pages."
-                                : "No valid rows to preview yet."}
+                              : layoutError
+                                ? layoutError
+                                : items.length === 0
+                                  ? "Paste or load data to preview the template pages."
+                                  : "No valid rows to preview yet."}
                         </div>
                       )
                     ) : (
                       <>
                         {pageItems.map((item, index) => {
-                          const column = index % layout.columns;
-                          const row = Math.floor(index / layout.columns);
-                          const x = layout.startX + column * layout.stepX;
-                          const y = layout.startY + row * layout.stepY;
+                          const column =
+                            index % gridPreviewLayout.columns;
+                          const row = Math.floor(
+                            index / gridPreviewLayout.columns,
+                          );
+                          const x =
+                            gridPreviewLayout.startX +
+                            column * gridPreviewLayout.stepX;
+                          const y =
+                            gridPreviewLayout.startY +
+                            row * gridPreviewLayout.stepY;
                           return (
                             <PreviewCell
                               key={`${item.rowNumber}-${index}`}
@@ -1307,30 +1582,63 @@ function DialogBody() {
                 </h3>
                 <ul className="space-y-1.5 text-[11px] leading-relaxed text-zinc-400">
                   {placement === "template" ? (
+                    pageMode === "single" ? (
+                      <>
+                        <li>
+                          <span className="text-zinc-200">
+                            Generate on this page
+                          </span>{" "}
+                          replaces the visible code layers with every row laid
+                          out in a grid, keeping the page&apos;s other layers,
+                          artboard and placed code style in one undo step.
+                        </li>
+                        <li>
+                          <span className="text-zinc-200">Download PDF</span>{" "}
+                          exports one page with all codes using the template
+                          style and measurements.
+                        </li>
+                      </>
+                    ) : (
+                      <>
+                        <li>
+                          <span className="text-zinc-200">Generate pages</span>{" "}
+                          updates the current page with the first row and inserts
+                          one continuation page per remaining row, cloning every
+                          layer, the page size and the placed code&apos;s exact
+                          position, size and style in one undo step.
+                        </li>
+                        <li>
+                          <span className="text-zinc-200">Download PDF</span>{" "}
+                          exports one page per row using the same template layout.
+                        </li>
+                      </>
+                    )
+                  ) : pageMode === "single" ? (
                     <>
                       <li>
-                        <span className="text-zinc-200">Generate pages</span>{" "}
-                        updates the current page with the first row and inserts
-                        one continuation page per remaining row, cloning every
-                        layer, the page size and the placed code&apos;s exact
-                        position, size and style in one undo step.
+                        <span className="text-zinc-200">Insert on canvas</span>{" "}
+                        adds all codes to the current page as grouped, editable
+                        vector layers with one undo step.
                       </li>
                       <li>
                         <span className="text-zinc-200">Download PDF</span>{" "}
-                        exports one page per row using the same template layout.
+                        exports one page with all codes as true vector paths at
+                        the current page size.
                       </li>
                     </>
                   ) : (
                     <>
                       <li>
-                        <span className="text-zinc-200">Insert on canvas</span>{" "}
-                        adds the current page as grouped, editable vector code
-                        layers with one undo step.
+                        <span className="text-zinc-200">Generate pages</span>{" "}
+                        updates the current page with the first code and inserts
+                        one continuation page per remaining row, one code per
+                        page with identical measurements and style in one undo
+                        step.
                       </li>
                       <li>
                         <span className="text-zinc-200">Download PDF</span>{" "}
-                        renders every page as true vector paths at the current
-                        page size.
+                        exports one page per code as true vector paths at the
+                        current page size.
                       </li>
                     </>
                   )}
@@ -1342,21 +1650,21 @@ function DialogBody() {
 
         <div className="flex shrink-0 flex-col gap-3 border-t border-white/5 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[10px] leading-relaxed text-zinc-500">
-            {templateSlotsError && !busy
-              ? `Template page limit reached — PDF export still works, or reduce the rows to ${availableTemplatePages}.`
+            {pageSlotsError && !busy
+              ? `Page limit reached — PDF export still works, or reduce the rows to ${availableTemplatePages}.`
               : blocked && !busy
                 ? "Fix the issues above to generate codes."
-                : placement === "template"
+                : pageMode === "single"
                   ? `${selectedItems.length} ${
+                      selectedItems.length === 1 ? "label" : "labels"
+                    } ready · all on one ${artboard.width} × ${
+                      artboard.height
+                    } px page`
+                  : `${selectedItems.length} ${
                       selectedItems.length === 1 ? "label" : "labels"
                     } ready · one page each · ${artboard.width} × ${
                       artboard.height
-                    } px`
-                  : `${selectedItems.length} ${
-                      selectedItems.length === 1 ? "label" : "labels"
-                    } ready · ${layout.perPage} per ${artboard.width} × ${
-                      artboard.height
-                    } px page`}
+                    } px`}
           </p>
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
@@ -1389,11 +1697,15 @@ function DialogBody() {
             >
               <Plus className="size-3.5" strokeWidth={2} />
               {placement === "template"
-                ? `Generate ${pageCount} ${
-                    pageCount === 1 ? "page" : "pages"
-                  }`
-                : pageCount > 1
-                  ? `Insert page ${safePage} (${pageItems.length})`
+                ? pageMode === "single"
+                  ? "Generate on this page"
+                  : `Generate ${pageCount} ${
+                      pageCount === 1 ? "page" : "pages"
+                    }`
+                : pageMode === "separate"
+                  ? `Generate ${pageCount} ${
+                      pageCount === 1 ? "page" : "pages"
+                    }`
                   : `Insert ${pageItems.length} on canvas`}
             </button>
           </div>

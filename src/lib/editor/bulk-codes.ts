@@ -27,6 +27,8 @@ export const MAX_BULK_TEMPLATE_PAGES = 100;
 
 export type BulkCodeKind = "qr" | "barcode";
 export type BulkPlacementMode = "grid" | "template";
+/** Places all generated codes together on one page or one code per page. */
+export type BulkPageMode = "single" | "separate";
 export type BulkDelimiter = "," | "\t" | ";";
 
 export type BulkItem = {
@@ -473,6 +475,47 @@ export function getBulkTemplateCodeShapes(
 }
 
 /**
+ * Reads the code size and style from the last visible template code of `kind`
+ * so single-page template output matches the manually placed code exactly.
+ */
+export function getBulkTemplateStyle(
+  page: Pick<Page, "shapes"> | null | undefined,
+  kind: BulkCodeKind,
+): BulkCodeStyle | null {
+  const shapes = getBulkTemplateCodeShapes(page, kind);
+  const shape = shapes[shapes.length - 1];
+  if (!shape) return null;
+
+  if (shape.type === "qr") {
+    return {
+      width: shape.width,
+      height: shape.height,
+      fill: shape.fill,
+      background: shape.background,
+      quietZone: shape.quietZone,
+      format: "code128",
+      showText: true,
+      fontSize: 14,
+      errorCorrection: shape.errorCorrection,
+      moduleShape: shape.moduleShape,
+    };
+  }
+
+  return {
+    width: shape.width,
+    height: shape.height,
+    fill: shape.fill,
+    background: shape.background,
+    quietZone: shape.quietZone,
+    format: shape.format,
+    showText: shape.showText,
+    fontSize: shape.fontSize,
+    errorCorrection: "M",
+    moduleShape: "square",
+  };
+}
+
+/**
  * Clones a manually laid-out page for one data row. Every layer, group,
  * artboard setting and the placed code's geometry/style stay identical; only
  * the visible code layers of `kind` receive the row's resolved content.
@@ -529,4 +572,58 @@ export function buildBulkTemplatePages(
   return items
     .filter((item) => !item.error)
     .map((item) => buildBulkTemplatePage(templatePage, item, kind));
+}
+
+/**
+ * Places every valid row on one page while keeping the template page's other
+ * layers, artboard, groups and the placed code's measurements/style. The
+ * generated codes are laid out using `layout` (built from `style`).
+ */
+export function buildBulkTemplateSinglePage(
+  templatePage: Pick<Page, "artboard" | "groups" | "shapes">,
+  items: BulkItem[],
+  kind: BulkCodeKind,
+  layout: BulkGridLayout,
+  style: BulkCodeStyle,
+): BulkTemplatePage | null {
+  const validItems = items.filter((item) => !item.error);
+  if (
+    validItems.length === 0 ||
+    layout.error ||
+    layout.perPage <= 0 ||
+    getBulkTemplateCodeShapes(templatePage, kind).length === 0
+  ) {
+    return null;
+  }
+
+  const base = buildBulkTemplatePage(templatePage, validItems[0], kind);
+  const generated = buildBulkPageShapes(kind, validItems, 0, layout, style);
+  return {
+    artboard: base.artboard,
+    groups: base.groups,
+    shapes: [
+      ...base.shapes.filter(
+        (shape) => !(shape.visible && shape.type === kind),
+      ),
+      ...generated,
+    ],
+  };
+}
+
+/** Builds one page per valid row with the same grid measurements/style. */
+export function buildBulkSeparatePages(
+  kind: BulkCodeKind,
+  items: BulkItem[],
+  layout: BulkGridLayout,
+  style: BulkCodeStyle,
+  artboard: Artboard,
+): BulkTemplatePage[] {
+  if (layout.error || layout.perPage <= 0) return [];
+  return items
+    .filter((item) => !item.error)
+    .map((item) => ({
+      artboard: { ...artboard },
+      groups: [],
+      shapes: buildBulkPageShapes(kind, [item], 0, layout, style),
+    }));
 }

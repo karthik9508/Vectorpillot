@@ -180,21 +180,30 @@ Postgres with row-level security.
   zone options) and every barcode format (including readable caption settings)
 - Per-row validation reports invalid content; invalid rows can be skipped or
   block generation
-- **Template page** mode is the default when the current page already has a QR
-  code or barcode layer. Place the first code manually with the exact position,
-  size, colors and style you want (plus any label text, shapes or groups), then
-  run bulk generation: the current page is filled with the first row and one
-  continuation page is inserted after it for every remaining row, cloning the
-  full page layout, artboard measurements and placed code settings. The
-  template mode updates every visible code layer of the chosen kind on the
-  cloned pages. Documents support up to 100 pages; **Download PDF** can still
-  export every row when the row count exceeds the document page limit
-- **Sheet grid** mode uses the current page size (pixels at 96 DPI) with
-  margins, X/Y gaps, auto-fit or fixed rows and columns, and a live paginated
-  print preview
-- **Insert page / Generate pages** applies the bulk output to the workspace in
-  one undo step; **Download PDF** exports every page as a multipage vector PDF
-  sized to the current artboard (or using the template layout in template mode)
+- **Page output** explicitly asks whether generated codes go on **Single page**
+  (all codes together on one page) or **Separate pages** (one code per page with
+  the same measurements and layout). Separate pages replaces the current page
+  with the first code and inserts one continuation page per remaining row.
+  Documents support up to 100 pages; **Download PDF** can still export every
+  row when the row count exceeds the document page limit
+- **Template page** layout source is the default when the current page already
+  has a QR code or barcode layer. Place the first code manually with the exact
+  position, size, colors and style you want (plus any label text, shapes or
+  groups). With **Separate pages**, each row clones the full page layout,
+  artboard measurements and placed code settings onto its own page, updating
+  every visible code layer of the chosen kind. With **Single page**, the
+  current page keeps its other layers and placed code style while every row is
+  arranged in an editable grid on that one page
+- **Sheet grid** layout source uses the current page size (pixels at 96 DPI)
+  with margins, X/Y gaps, auto-fit or fixed rows and columns. **Single page**
+  places every code in that grid on one page and warns when the rows do not
+  fit; **Separate pages** places one code per page, centered with the margin at
+  the configured size and style
+- **Insert on canvas / Generate on this page / Generate pages** applies the
+  bulk output to the workspace in one undo step; **Download PDF** exports the
+  selected page output (one multi-code page, one page per code, or a multipage
+  template PDF) as true vector paths at the current artboard size (or using the
+  template layout in template mode)
 
 ### AI design agent (Stage 7)
 
@@ -859,10 +868,11 @@ scripts/
   installable web app manifest with `start_url: "/editor"` and `display: "standalone"`,
   while `viewport-fit=cover` plus `env(safe-area-inset-*)` padding keeps the
   toolbar and status bar clear of notches in full-screen mode.
-- Bulk code parsing, templating, validation, grid layout and template-page
-  cloning live in `src/lib/editor/bulk-codes.ts`; the dialog renders a
-  lightweight grid preview or an SVG preview of the current template page and
-  inserts real editable layers/pages using the standard factories. Template
+- Bulk code parsing, templating, validation, grid layout, single-page template
+  arrangement and template-page cloning live in `src/lib/editor/bulk-codes.ts`;
+  the dialog renders a lightweight grid preview or an SVG preview of the
+  current template page for both single-page and separate-page output and
+  inserts real editable layers/pages using the standard factories. Generated
   pages are applied atomically through the editor store's one-history-step
   `applyTemplatePages` action.
 - Image tracing runs entirely client-side: `src/lib/editor/trace.ts` draws the
