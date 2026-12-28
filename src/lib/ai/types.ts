@@ -8,6 +8,7 @@
  */
 
 import type { AlignMode, DistributeAxis } from "@/lib/editor/arrange";
+import type { LayoutArchetype } from "./design-system";
 import type { CanvasTheme } from "@/lib/editor/canvas-theme";
 import type { Unit } from "@/lib/editor/page-presets";
 import type {
@@ -22,7 +23,9 @@ import type {
 } from "@/lib/editor/types";
 
 export const MAX_PROMPT_LENGTH = 2000;
-export const MAX_AGENT_TASKS = 24;
+export const MAX_AGENT_TASKS = 64;
+export const MAX_AGENT_VARIATIONS = 3;
+export const DEFAULT_AGENT_VARIATIONS = 1;
 
 export type AgentTarget =
   | { kind: "selection" }
@@ -319,11 +322,98 @@ export type AgentTask = {
 
 export type AgentPlanSource = "local" | "model";
 
+export type AgentLayoutArchetype = LayoutArchetype;
+
+export type AgentPlanStageId =
+  | "intent"
+  | "category"
+  | "brief"
+  | "direction"
+  | "content"
+  | "layout"
+  | "assets"
+  | "objects"
+  | "render"
+  | "quality"
+  | "review"
+  | "images";
+
+export type AgentPlanStage = {
+  id: AgentPlanStageId;
+  label: string;
+  status: "done" | "skipped" | "warning";
+  detail?: string;
+};
+
+export type AgentQualitySeverity = "error" | "warning" | "info";
+
+export type AgentQualityIssue = {
+  code: string;
+  severity: AgentQualitySeverity;
+  message: string;
+  taskIds?: string[];
+  suggestion?: string;
+  autoFixed?: boolean;
+  source?: "deterministic" | "reviewer";
+};
+
+export type AgentQualityReport = {
+  score: number;
+  valid: boolean;
+  issues: AgentQualityIssue[];
+  corrections: string[];
+  metrics: {
+    tasks: number;
+    textLayers: number;
+    errors: number;
+    warnings: number;
+    minContrast: number | null;
+    outOfBounds: number;
+    overlaps: number;
+  };
+  attempts?: number;
+  reviewerUsed?: boolean;
+};
+
+export type AgentPlanTelemetry = {
+  requestId: string;
+  latencyMs: number;
+  stageLatencies: Partial<Record<AgentPlanStageId, number>>;
+  provider: "local" | "model";
+  cached: boolean;
+  variationsRequested: number;
+  variationsReturned: number;
+  apiCalls: number;
+  imageModelCalls: number;
+  reviewerCalls: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  estimatedCostUsd?: number | null;
+  errors: string[];
+};
+
 export type AgentPlan = {
   summary: string;
   tasks: AgentTask[];
   notes?: string[];
   source: AgentPlanSource;
+  /** Deterministic quality report for this plan, when validated. */
+  quality?: AgentQualityReport;
+  /** Pipeline stages completed for this plan. */
+  stages?: AgentPlanStage[];
+  /** Layout archetype chosen for this concept. */
+  archetype?: AgentLayoutArchetype;
+  variationId?: string;
+  variationName?: string;
+};
+
+export type AgentVariationSummary = {
+  id: string;
+  name: string;
+  description: string;
+  archetype: AgentLayoutArchetype;
+  plan: AgentPlan;
+  quality: AgentQualityReport;
 };
 
 export type AgentShapeSummary = {
@@ -386,6 +476,14 @@ export type AgentPlanResponse = {
   fallback?: boolean;
   /** Friendly reason shown when the configured model failed and fell back. */
   fallbackReason?: string;
+  /** Requested design concepts; the first entry always matches `plan`. */
+  variations?: AgentVariationSummary[];
+  /** Quality report for `plan`. */
+  quality?: AgentQualityReport;
+  /** Pipeline stages completed for `plan`. */
+  stages?: AgentPlanStage[];
+  /** Latency, call counts and cost information for this request. */
+  telemetry?: AgentPlanTelemetry;
 };
 
 export type AgentStatusResponse = {

@@ -250,6 +250,9 @@ const STYLE_DIRECTIONS: Record<DesignStyle, string> = {
   playful: "playful friendly composition with rounded shapes and cheerful energy",
   corporate: "professional corporate composition that feels polished and trustworthy",
   luxury: "luxurious premium composition with rich refined finish and subtle highlights",
+  vintage: "vintage inspired composition with nostalgic texture, warm muted tones and classic ornament",
+  festival: "festive celebratory composition with vibrant colours, decorative lights, motifs and joyful energy",
+  editorial: "editorial art-directed composition with confident framing, dramatic negative space and magazine-quality finish",
 };
 
 const KIND_NOUNS: Record<DesignBrief["kind"], string> = {
@@ -261,6 +264,16 @@ const KIND_NOUNS: Record<DesignBrief["kind"], string> = {
   invitation: "invitation",
   card: "greeting card",
   business: "business card",
+  wedding: "wedding invitation",
+  birthday: "birthday invitation",
+  event: "event poster",
+  product: "product advertisement",
+  label: "product label",
+  packaging: "packaging design",
+  menu: "restaurant menu",
+  certificate: "certificate",
+  announcement: "corporate announcement",
+  custom: "graphic design",
 };
 
 function cleanPromptText(value: string, maxLength: number): string {

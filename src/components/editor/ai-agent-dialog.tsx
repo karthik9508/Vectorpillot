@@ -25,9 +25,11 @@ import {
   type AgentImageProviderInfo,
   type AgentPlan,
   type AgentPlanResponse,
+  type AgentPlanTelemetry,
   type AgentProviderInfo,
   type AgentStatusResponse,
   type AgentTaskResult,
+  type AgentVariationSummary,
 } from "@/lib/ai/types";
 import { useEditorStore } from "@/lib/editor/store";
 import { useToastStore } from "@/lib/ui/toast";
@@ -45,11 +47,26 @@ import {
 
 const HISTORY_KEY = "vectorpilot:ai-history";
 const MAX_HISTORY = 5;
+const PIPELINE_PROGRESS = [
+  "Analysing intent",
+  "Classifying category",
+  "Building brief",
+  "Choosing creative direction",
+  "Structuring content",
+  "Planning layout",
+  "Selecting assets",
+  "Generating editable layers",
+  "Validating quality",
+  "Finalising concepts",
+];
 const EXAMPLE_CHIPS = [
   "Create a VectorPilot launch poster with the title “Launch Day” and a QR code",
   "Design a dark blue square social post for a summer sale with a “Shop now” button",
-  "Make an invitation with the title “Maya & Arjun” in cream and serif type",
+  "Make a wedding invitation with the title “Maya & Arjun” in cream and serif type",
   "Create a business card for Jane Doe, Creative Director, with email jane@studio.com",
+  "Create a restaurant menu for Cafe Mocha with Masala Dosa ₹120, Filter Coffee ₹80 and Idli ₹60",
+  "Design a certificate of achievement for Priya in a gold decorative border",
+  "Create a Diwali festival flyer with 30% off and a QR code",
   "Add a red rectangle 320x180 at 100, 120, then duplicate it to the right with a 40px gap",
   "Center the title on the page and bring the card to the front",
   "Align the selected layers to the top and make them blue",
@@ -176,6 +193,10 @@ function DialogBody() {
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [plan, setPlan] = useState<AgentPlan | null>(null);
+  const [variations, setVariations] = useState<AgentVariationSummary[]>([]);
+  const [activeVariationId, setActiveVariationId] = useState<string | null>(null);
+  const [telemetry, setTelemetry] = useState<AgentPlanTelemetry | null>(null);
+  const [progressIndex, setProgressIndex] = useState(0);
   const [provider, setProvider] = useState<AgentProviderInfo>({
     mode: "local",
     model: null,
@@ -197,11 +218,29 @@ function DialogBody() {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const requestIdRef = useRef(0);
   const needsIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
   const appliedRevertRef = useRef<{
     past: unknown;
     revision: number;
     canUndo: boolean;
   } | null>(null);
+
+  const closeDialog = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    requestIdRef.current += 1;
+    close();
+  };
+
+  useEffect(() => {
+    if (!loading || plan) return;
+    const timer = window.setInterval(() => {
+      setProgressIndex((index) =>
+        Math.min(PIPELINE_PROGRESS.length - 1, index + 1),
+      );
+    }, 420);
+    return () => window.clearInterval(timer);
+  }, [loading, plan]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -236,11 +275,11 @@ function DialogBody() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+      if (event.key === "Escape") closeDialog();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [close]);
+  });
 
   const resultById = useMemo(() => {
     const map = new Map<string, AgentTaskResult>();
@@ -250,6 +289,9 @@ function DialogBody() {
 
   const resetPlan = () => {
     setPlan(null);
+    setVariations([]);
+    setActiveVariationId(null);
+    setTelemetry(null);
     setOutcome(null);
     setError(null);
     setFallback(false);
@@ -257,6 +299,23 @@ function DialogBody() {
     setEditingTaskId(null);
     setEditedTaskIds([]);
     appliedRevertRef.current = null;
+  };
+
+  const cancelPending = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    requestIdRef.current += 1;
+    setLoading(false);
+  };
+
+  const selectVariation = (id: string) => {
+    if (outcome || loading) return;
+    const variant = variations.find((item) => item.id === id);
+    if (!variant) return;
+    setActiveVariationId(id);
+    setPlan(variant.plan);
+    setEditingTaskId(null);
+    setEditedTaskIds([]);
   };
 
   const updatePrompt = (value: string) => {
@@ -366,6 +425,21 @@ function DialogBody() {
           }
         : current,
     );
+    setVariations((current) =>
+      current.map((variant) =>
+        variant.id === activeVariationId
+          ? {
+              ...variant,
+              plan: {
+                ...variant.plan,
+                tasks: variant.plan.tasks.map((task) =>
+                  task.id === taskId ? { ...task, action } : task,
+                ),
+              },
+            }
+          : variant,
+      ),
+    );
     setEditedTaskIds((current) =>
       current.includes(taskId) ? current : [...current, taskId],
     );
@@ -375,19 +449,27 @@ function DialogBody() {
   const generate = async (approval: AiNeedsApproval) => {
     const value = approval.prompt.trim();
     const brief = approval.brief;
+    const requestedVariations = approval.variations ?? 1;
     if (!value || loading) return;
     if (value.length > MAX_PROMPT_LENGTH) {
       setError(`Keep the prompt under ${MAX_PROMPT_LENGTH} characters.`);
       return;
     }
 
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     const shouldAutoApply = autoApply;
     setLoading(true);
+    setProgressIndex(0);
     setError(null);
     setOutcome(null);
     setPlan(null);
+    setVariations([]);
+    setActiveVariationId(null);
+    setTelemetry(null);
     setFallback(false);
     setFallbackReason(null);
     setEditingTaskId(null);
@@ -412,11 +494,13 @@ function DialogBody() {
         body: JSON.stringify({
           prompt: value,
           context,
+          variations: requestedVariations,
           ...(brief ? { brief } : {}),
         }),
+        signal: controller.signal,
       });
       const payload: unknown = await response.json().catch(() => null);
-      if (requestId !== requestIdRef.current) return;
+      if (requestId !== requestIdRef.current || controller.signal.aborted) return;
 
       if (!response.ok) {
         const message =
@@ -432,21 +516,41 @@ function DialogBody() {
         setError("The planner returned an unexpected response.");
         return;
       }
+      const returnedVariations = Array.isArray(data.variations)
+        ? data.variations
+        : [];
+      setVariations(returnedVariations);
+      setActiveVariationId(
+        data.plan.variationId ?? returnedVariations[0]?.id ?? null,
+      );
+      setTelemetry(data.telemetry ?? null);
       setPlan(data.plan);
       setNeeds(null);
       if (data.provider) setProvider(data.provider);
       setFallback(Boolean(data.fallback));
       setFallbackReason(data.fallbackReason ?? null);
       rememberPrompt(value);
+      const reviewConcepts = returnedVariations.length > 1;
       if (data.plan.tasks.length === 0) {
         pushToast("No matching design tasks found", "info");
+      } else if (reviewConcepts) {
+        pushToast(
+          `${returnedVariations.length} design concepts are ready — pick one and apply`,
+          "info",
+        );
       } else if (shouldAutoApply) {
         const result = await applyPlanTasks(data.plan);
         if (requestId !== requestIdRef.current) return;
-        if (result && result.applied > 0 && result.failed === 0) close();
+        if (result && result.applied > 0 && result.failed === 0) closeDialog();
       }
-    } catch {
-      if (requestId !== requestIdRef.current) return;
+    } catch (error) {
+      if (
+        requestId !== requestIdRef.current ||
+        controller.signal.aborted ||
+        (error instanceof DOMException && error.name === "AbortError")
+      ) {
+        return;
+      }
       // Keep the agent useful even if the local API route is unreachable.
       const localPlan = createLocalPlan(value, context, brief);
       const fallbackPlan: AgentPlan = {
@@ -454,9 +558,12 @@ function DialogBody() {
         notes: [
           "The planner service was unreachable, so the built-in planner handled this request.",
           ...(localPlan.notes ?? []),
-        ].slice(0, 6),
+        ].slice(0, 8),
       };
       setPlan(fallbackPlan);
+      setVariations([]);
+      setActiveVariationId(null);
+      setTelemetry(null);
       setNeeds(null);
       setProvider({ mode: "local", model: null });
       setFallback(true);
@@ -467,10 +574,11 @@ function DialogBody() {
       if (shouldAutoApply && fallbackPlan.tasks.length > 0) {
         const result = await applyPlanTasks(fallbackPlan);
         if (requestId !== requestIdRef.current) return;
-        if (result && result.applied > 0 && result.failed === 0) close();
+        if (result && result.applied > 0 && result.failed === 0) closeDialog();
       }
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
+      if (abortRef.current === controller) abortRef.current = null;
     }
   };
 
@@ -479,7 +587,7 @@ function DialogBody() {
     setLoading(true);
     try {
       const result = await applyPlanTasks(plan);
-      if (result && result.applied > 0 && result.failed === 0) close();
+      if (result && result.applied > 0 && result.failed === 0) closeDialog();
     } finally {
       setLoading(false);
     }
@@ -499,10 +607,10 @@ function DialogBody() {
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      onPointerDown={close}
+      onPointerDown={closeDialog}
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (event.key === "Escape") close();
+        if (event.key === "Escape") closeDialog();
       }}
     >
       <div
@@ -533,7 +641,7 @@ function DialogBody() {
           </div>
           <button
             type="button"
-            onClick={close}
+            onClick={closeDialog}
             aria-label="Close AI design agent"
             className="grid size-7 shrink-0 place-items-center rounded-lg text-zinc-500 transition-colors hover:bg-white/10 hover:text-white"
           >
@@ -573,6 +681,59 @@ function DialogBody() {
               </span>
             )}
           </div>
+
+          {loading && !plan && (
+            <div className="mb-3 rounded-xl border border-[#ff6b57]/20 bg-[#ff6b57]/[0.04] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex items-center gap-1.5 text-[11px] font-medium text-[#ffb3a8]">
+                  <Loader2 className="size-3.5 animate-spin" strokeWidth={2} />
+                  Building editable design layers…
+                </p>
+                <button
+                  type="button"
+                  onClick={cancelPending}
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[10px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white"
+                >
+                  <X className="size-3" strokeWidth={2} />
+                  Cancel
+                </button>
+              </div>
+              <ul className="mt-2 grid gap-1 text-[10px] sm:grid-cols-2">
+                {PIPELINE_PROGRESS.map((label, index) => {
+                  const state =
+                    index < progressIndex
+                      ? "done"
+                      : index === progressIndex
+                        ? "active"
+                        : "pending";
+                  return (
+                    <li
+                      key={label}
+                      className={`flex items-center gap-1.5 ${
+                        state === "done"
+                          ? "text-zinc-400"
+                          : state === "active"
+                            ? "text-[#ffb3a8]"
+                            : "text-zinc-600"
+                      }`}
+                    >
+                      {state === "done" ? (
+                        <Check className="size-3 shrink-0 text-emerald-300" strokeWidth={2} />
+                      ) : state === "active" ? (
+                        <Loader2 className="size-3 shrink-0 animate-spin" strokeWidth={2} />
+                      ) : (
+                        <span className="size-3 shrink-0 rounded-full border border-white/10" />
+                      )}
+                      {label}
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-2 text-[10px] leading-relaxed text-zinc-500">
+                The current document stays untouched until you approve a finished plan. Cancel keeps your workspace as it is.
+              </p>
+            </div>
+          )}
 
           {needs ? (
             <AiNeedsForm
@@ -681,11 +842,12 @@ function DialogBody() {
                   What the agent can do
                 </p>
                 <ul className="mt-2 grid gap-1.5 text-[11px] leading-relaxed text-zinc-500 sm:grid-cols-2">
-                  <li>• Compose posters, flyers, social posts, stories, banners, invitations and cards.</li>
-                  <li>• Add or edit text, rectangles, ellipses, lines, QR codes and barcodes.</li>
+                  <li>• Compose posters, flyers, social posts, stories, banners, invitations, menus, certificates, labels, packaging, product ads, announcements and cards.</li>
+                  <li>• Use 10 styles, measured typography, contrast-safe palettes and 9 layout archetypes — including Tamil and English copy.</li>
+                  <li>• Generate up to 3 distinct design concepts and validate every plan before applying.</li>
+                  <li>• Add or edit text, rectangles, ellipses, lines, paths, QR codes and barcodes.</li>
                   <li>• Generate one minimalist AI image when asked for a photo, illustration or artwork.</li>
-                  <li>• Restyle, move, resize, rename or delete selected layers.</li>
-                  <li>• Align, distribute, group, duplicate and update page size or background.</li>
+                  <li>• Restyle, move, resize, rename, align, group, duplicate or delete layers.</li>
                 </ul>
                 <p className="mt-2 text-[10px] leading-relaxed text-zinc-600">
                   Everything is added as normal editable layers. Set
@@ -756,7 +918,171 @@ function DialogBody() {
                     ))}
                   </ul>
                 )}
+                {plan.quality && (
+                  <div className="mt-2 border-t border-white/5 pt-2">
+                    <div className="flex flex-wrap items-center gap-2 text-[10px]">
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-medium ${
+                          plan.quality.valid
+                            ? "bg-emerald-400/10 text-emerald-300"
+                            : "bg-amber-400/10 text-amber-200"
+                        }`}
+                      >
+                        Quality {plan.quality.score}/100
+                      </span>
+                      <span className="text-zinc-500">
+                        {plan.quality.metrics.textLayers} text layer
+                        {plan.quality.metrics.textLayers === 1 ? "" : "s"} ·{" "}
+                        {plan.quality.metrics.errors} error
+                        {plan.quality.metrics.errors === 1 ? "" : "s"} ·{" "}
+                        {plan.quality.metrics.warnings} warning
+                        {plan.quality.metrics.warnings === 1 ? "" : "s"}
+                        {plan.quality.metrics.minContrast !== null
+                          ? ` · min contrast ${plan.quality.metrics.minContrast.toFixed(2)}:1`
+                          : ""}
+                      </span>
+                      {plan.quality.reviewerUsed && (
+                        <span className="rounded-full border border-sky-400/20 bg-sky-400/10 px-2 py-0.5 font-medium text-sky-200">
+                          AI reviewed
+                        </span>
+                      )}
+                    </div>
+                    {plan.quality.issues.length > 0 && (
+                      <ul className="mt-2 space-y-1">
+                        {plan.quality.issues.slice(0, 6).map((issue, index) => (
+                          <li
+                            key={`${issue.code}-${index}`}
+                            className="flex items-start gap-1.5 text-[10px] leading-relaxed"
+                          >
+                            <span
+                              className={`mt-px shrink-0 rounded px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide ${
+                                issue.severity === "error"
+                                  ? "bg-red-400/10 text-red-300"
+                                  : issue.severity === "warning"
+                                    ? "bg-amber-400/10 text-amber-200"
+                                    : "bg-white/[0.06] text-zinc-400"
+                              }`}
+                            >
+                              {issue.severity === "error"
+                                ? "Error"
+                                : issue.severity === "warning"
+                                  ? "Review"
+                                  : "Info"}
+                            </span>
+                            <span className="text-zinc-400">
+                              {issue.message}
+                              {issue.suggestion ? ` — ${issue.suggestion}` : ""}
+                              {issue.autoFixed ? " (auto-fixed)" : ""}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {plan.quality.corrections.length > 0 && (
+                      <details className="mt-1.5 text-[10px] text-zinc-500">
+                        <summary className="cursor-pointer select-none hover:text-zinc-300">
+                          Automatic corrections ({plan.quality.corrections.length})
+                        </summary>
+                        <ul className="mt-1 space-y-0.5 pl-3">
+                          {plan.quality.corrections.map((correction, index) => (
+                            <li key={`${correction}-${index}`}>• {correction}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </div>
+                )}
+                {plan.stages && plan.stages.length > 0 && (
+                  <details className="mt-2 text-[10px] text-zinc-500">
+                    <summary className="cursor-pointer select-none hover:text-zinc-300">
+                      Pipeline stages ({plan.stages.length})
+                    </summary>
+                    <ul className="mt-1.5 grid gap-1 sm:grid-cols-2">
+                      {plan.stages.map((item) => (
+                        <li key={`${item.id}-${item.label}`} className="leading-relaxed">
+                          <span
+                            className={
+                              item.status === "warning"
+                                ? "text-amber-300"
+                                : item.status === "skipped"
+                                  ? "text-zinc-600"
+                                  : "text-emerald-300"
+                            }
+                          >
+                            {item.status === "warning"
+                              ? "!"
+                              : item.status === "skipped"
+                                ? "–"
+                                : "✓"}
+                          </span>{" "}
+                          {item.label}
+                          {item.detail ? (
+                            <span className="text-zinc-600"> — {item.detail}</span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {telemetry && (
+                  <p className="mt-1.5 text-[10px] text-zinc-600">
+                    {telemetry.latencyMs} ms · {telemetry.apiCalls} AI call
+                    {telemetry.apiCalls === 1 ? "" : "s"} ·{" "}
+                    {telemetry.variationsReturned} concept
+                    {telemetry.variationsReturned === 1 ? "" : "s"}
+                    {telemetry.cached ? " · cached" : ""}
+                    {telemetry.estimatedCostUsd
+                      ? ` · est. $${telemetry.estimatedCostUsd}`
+                      : ""}
+                  </p>
+                )}
               </div>
+
+              {variations.length > 1 && (
+                <div className="rounded-xl border border-white/5 bg-white/[0.02] p-2.5">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
+                    Design concepts · pick one to apply
+                  </p>
+                  <div className="mt-1.5 grid gap-1.5 sm:grid-cols-3">
+                    {variations.map((variant, index) => {
+                      const active = variant.id === activeVariationId;
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          disabled={Boolean(outcome) || loading}
+                          aria-pressed={active}
+                          onClick={() => selectVariation(variant.id)}
+                          className={`rounded-lg border px-2.5 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                            active
+                              ? "border-[#ff6b57]/50 bg-[#ff6b57]/10"
+                              : "border-white/10 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.05]"
+                          }`}
+                        >
+                          <span className="flex items-center justify-between gap-1 text-[11px] font-medium text-zinc-200">
+                            <span>
+                              {index + 1}. {variant.name}
+                            </span>
+                            {active && (
+                              <Check
+                                className="size-3 shrink-0 text-[#ff9a8c]"
+                                strokeWidth={2}
+                              />
+                            )}
+                          </span>
+                          <span className="mt-0.5 block text-[10px] leading-snug text-zinc-500">
+                            {variant.description}
+                          </span>
+                          <span className="mt-1 block text-[9px] text-zinc-600">
+                            {variant.plan.tasks.length} layers · quality{" "}
+                            {variant.quality.score}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {plan.tasks.length === 0 ? (
                 <div className="rounded-xl border border-white/5 bg-white/[0.02] p-4 text-center text-[11px] text-zinc-500">
@@ -873,22 +1199,34 @@ function DialogBody() {
         {needs ? (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/5 px-5 py-3">
             <p className="text-[10px] leading-relaxed text-zinc-600">
-              Nothing is generated until you approve these needs.
+              {loading
+                ? "Generating editable layers. Cancel keeps the current document untouched."
+                : "Nothing is generated until you approve these needs."}
             </p>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => {
-                  setNeeds(null);
-                  setError(null);
-                  textareaRef.current?.focus();
-                }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white disabled:pointer-events-none disabled:opacity-40"
-              >
-                <ArrowLeft className="size-3.5" strokeWidth={2} />
-                Back
-              </button>
+              {loading ? (
+                <button
+                  type="button"
+                  onClick={cancelPending}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white"
+                >
+                  <X className="size-3.5" strokeWidth={2} />
+                  Cancel
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNeeds(null);
+                    setError(null);
+                    textareaRef.current?.focus();
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white"
+                >
+                  <ArrowLeft className="size-3.5" strokeWidth={2} />
+                  Back
+                </button>
+              )}
               <button
                 type="submit"
                 form={AI_NEEDS_FORM_ID}
@@ -922,7 +1260,7 @@ function DialogBody() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={close}
+                onClick={closeDialog}
                 className="h-8 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white"
               >
                 Close

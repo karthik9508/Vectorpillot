@@ -12,7 +12,11 @@ import {
   type DesignKind,
   type DesignStyle,
 } from "@/lib/ai/brief";
-import { MAX_PROMPT_LENGTH } from "@/lib/ai/types";
+import {
+  DEFAULT_AGENT_VARIATIONS,
+  MAX_AGENT_VARIATIONS,
+  MAX_PROMPT_LENGTH,
+} from "@/lib/ai/types";
 import { MAX_PAGE_SIZE, MIN_PAGE_SIZE } from "@/lib/editor/page-presets";
 import { ColorSwatches } from "./color-swatches";
 
@@ -28,11 +32,15 @@ type DesignFormState = {
   title: string;
   subtitle: string;
   cta: string;
+  details: string;
+  contact: string;
+  variations: number;
 };
 
 export type AiNeedsApproval = {
   prompt: string;
   brief?: DesignBrief;
+  variations?: number;
 };
 
 type AiNeedsFormProps = {
@@ -72,6 +80,9 @@ export function AiNeedsForm({
           title: brief.title,
           subtitle: brief.subtitle,
           cta: brief.cta,
+          details: brief.details ?? "",
+          contact: brief.contact ?? "",
+          variations: DEFAULT_AGENT_VARIATIONS,
         }
       : null,
   );
@@ -125,7 +136,14 @@ export function AiNeedsForm({
         return;
       }
       setLocalError(null);
-      onSubmit({ prompt, brief: sanitized });
+      onSubmit({
+        prompt,
+        brief: sanitized,
+        variations: Math.min(
+          MAX_AGENT_VARIATIONS,
+          Math.max(1, Math.round(design.variations)),
+        ),
+      });
       return;
     }
 
@@ -411,6 +429,78 @@ export function AiNeedsForm({
                   placeholder="Optional call to action, e.g. Get tickets"
                   className={inputClass}
                 />
+              </div>
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor={fieldId("details")}
+                  className="mb-1 block text-[10px] text-zinc-500"
+                >
+                  Facts &amp; details{" "}
+                  <span className="text-zinc-600">
+                    (dates, prices, menu items, venue — one per line)
+                  </span>
+                </label>
+                <textarea
+                  id={fieldId("details")}
+                  value={design.details}
+                  maxLength={DESIGN_BRIEF_LIMITS.details}
+                  rows={2}
+                  disabled={loading}
+                  onChange={(event) =>
+                    updateDesign("details", event.target.value)
+                  }
+                  placeholder={"Optional: only facts you supply are used; gaps become editable placeholders."}
+                  className="w-full resize-y rounded-lg border border-white/10 bg-[#0f1115] px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-[#ff6b57]/50 disabled:cursor-not-allowed disabled:opacity-60"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor={fieldId("contact")}
+                  className="mb-1 block text-[10px] text-zinc-500"
+                >
+                  Contact line
+                </label>
+                <input
+                  id={fieldId("contact")}
+                  type="text"
+                  value={design.contact}
+                  maxLength={DESIGN_BRIEF_LIMITS.contact}
+                  disabled={loading}
+                  onChange={(event) =>
+                    updateDesign("contact", event.target.value)
+                  }
+                  placeholder="Optional: email · phone · website (leave empty for a placeholder)"
+                  className={inputClass}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <span className="mb-1 block text-[10px] text-zinc-500">
+                  Design concepts
+                </span>
+                <div className="flex gap-1.5" role="group" aria-label="Design concepts">
+                  {Array.from({ length: MAX_AGENT_VARIATIONS }, (_, index) => index + 1).map(
+                    (count) => (
+                      <button
+                        key={count}
+                        type="button"
+                        disabled={loading}
+                        aria-pressed={design.variations === count}
+                        onClick={() => updateDesign("variations", count)}
+                        className={`h-8 flex-1 rounded-lg border px-2 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                          design.variations === count
+                            ? "border-[#ff6b57]/50 bg-[#ff6b57]/10 text-[#ff9a8c]"
+                            : "border-white/10 bg-white/[0.03] text-zinc-400 hover:bg-white/[0.07] hover:text-white"
+                        }`}
+                      >
+                        {count} {count === 1 ? "concept" : "concepts"}
+                      </button>
+                    ),
+                  )}
+                </div>
+                <p className="mt-1 text-[10px] leading-relaxed text-zinc-600">
+                  Multiple concepts use distinct layouts (never colour-only swaps) and
+                  are generated with one model call.
+                </p>
               </div>
             </div>
           </>

@@ -222,8 +222,48 @@ Postgres with row-level security.
 ### AI design agent (Stage 7)
 
 - Open the **AI design agent** from the toolbar **AI** button or the Document
-  panel. Describe a poster, flyer, social post, story, banner, invitation, card
-  or business card, or ask to edit the layers already on the canvas
+  panel. Describe a social post, marketing poster, wedding/birthday invitation,
+  event poster, product advertisement, product label, packaging, business card,
+  restaurant menu, certificate, corporate announcement, flyer, story, banner or
+  card, or ask to edit the layers already on the canvas
+- **Multi-stage design pipeline** (`src/lib/ai/pipeline.ts`): composite prompts
+  run intent analysis → category classification → structured brief → creative
+  direction/design system → content structure → layout archetype → editable
+  object generation → deterministic quality validation/correction. Supported
+  categories cover all 18 design kinds above (`custom` included) and 10 styles:
+  minimalist, luxury, modern, corporate, bold, vintage, festival, editorial,
+  elegant and playful
+- **Facts and placeholders**: user-supplied facts (dates, times, venues,
+  addresses, prices, offers, sizes, contact details, menu items) are preserved
+  verbatim. Missing facts become clearly editable placeholders such as
+  `[Add date, time and venue]`, `[Recipient Name]`, `[email · phone · website]`
+  or `[Add product details]` — the planner never invents prices, dates,
+  addresses, phone numbers or emails
+- **Layout, typography and colour**: nine layout archetypes (centered, grid,
+  asymmetrical, split, image-led, editorial, product-focused, multi-column,
+  decorative-border) selected per category and variation; measured text
+  wrapping/fitting prevents clipping and long copy shrinks to fit; semantic
+  palette roles (background, surface, panel, text, muted text, accent, accent
+  ink, on-accent label, highlight, border) are contrast-validated and adjusted
+  automatically for readable text. Tamil and mixed Tamil/English copy stays
+  editable with fallback-font notes; QR codes and barcodes sit on white backing
+  cards for scannability
+- **Variations**: pick 1–3 design concepts in the needs form. Multiple concepts
+  use distinct layout archetypes and structures (never colour-only swaps);
+  review them side by side and apply the one you prefer. Extra concepts are
+  produced locally so the model is still called at most once
+- **Quality validation**: every plan (local or model) gets a deterministic
+  report covering out-of-bounds layers, unintended overlaps, contrast, text
+  fitting, missing fonts/assets, invalid page dimensions, missing content and
+  preserved facts, with targeted automatic corrections. The dialog shows the
+  quality score, issues and correction log. An optional env-gated AI reviewer
+  can add structured advisory findings (never executes or mutates actions)
+- **Progress, cancel and telemetry**: the dialog shows staged progress while
+  generating, allows cancelling without touching the current document, prevents
+  duplicate concurrent requests, and reports latency, AI call counts, cache
+  hits and estimated cost. Repeated local plans are cached in memory for 10
+  minutes; malformed model responses and provider failures fall back to the
+  local planner with a visible reason
 - The agent returns a plan of constrained editor actions: page
   size/background, create/update/move/duplicate/delete, select/select all/
   deselect, align, distribute, reorder (bring to front/forward, send
@@ -250,9 +290,10 @@ Postgres with row-level security.
 - **Confirm needs before generating**: submitting a prompt opens an editable
   needs summary instead of calling the AI immediately. Composite design prompts
   show the detected design type, page size, style, background and accent
-  colours, headline, subtitle and button label; plain layer-edit prompts show
-  the instruction text for confirmation. Nothing is sent to the model until
-  you press **Approve & generate**, and approved needs are forwarded to the
+  colours, headline, subtitle, button label, facts/details, contact line and
+  the number of design concepts (1–3); plain layer-edit prompts show the
+  instruction text for confirmation. Nothing is sent to the model until you
+  press **Approve & generate**, and approved needs are forwarded to the
   planner as authoritative requirements
 - **Generate, apply and close**: after approval the design is generated and
   applied to the workspace as normal editable layers with a single undo
@@ -298,14 +339,29 @@ Postgres with row-level security.
   `VECTORPILOT_AI_BASE_URL` defaults to `https://api.openai.com/v1` (a full
   `/chat/completions` URL is also accepted) and `VECTORPILOT_AI_MODEL` to
   `gpt-4o-mini`. The model is asked for the same JSON plan and every action is
-  re-validated by the shared sanitizer before it reaches the editor. If a
-  provider rejects JSON mode or `temperature`, the request is retried once with
-  a minimal payload; if the model is still unavailable or fails, the built-in
-  planner answers instead with a visible warning explaining why
+  re-validated by the shared sanitizer and deterministic quality pass before it
+  reaches the editor. If a provider rejects JSON mode or `temperature`, the
+  request is retried once with a minimal payload; if the model is still
+  unavailable or fails, the built-in planner answers instead with a visible
+  warning explaining why. Provider keys stay server-side and are never included
+  in responses
+- **Optional AI reviewer**: set `VECTORPILOT_REVIEW_API_KEY` (or
+  `VECTORPILOT_REVIEW_ENABLED=1` to reuse the planner model key) to ask an
+  OpenAI-compatible vision/text model for structured advisory findings after
+  the deterministic quality pass. `VECTORPILOT_REVIEW_BASE_URL`,
+  `VECTORPILOT_REVIEW_MODEL` and `VECTORPILOT_REVIEW_MAX_ATTEMPTS` (1–3) are
+  optional; reviewer issues are merged into the quality report and never
+  mutate actions. Without a review key the reviewer is skipped
 - Press `Ctrl/⌘ Enter` or **Review design needs** to move to the confirmation
   step; examples and recent prompts (stored locally under
   `vectorpilot:ai-history`) are shown in the dialog, along with the active
   planner and an `Images · <model>` pill when AI image generation is configured
+- **Tests**: `npm test` runs the deterministic `tsx` pipeline suite in
+  `tests/ai-pipeline.test.ts` (categories, styles, Tamil/English copy, long and
+  short text, canvas sizes, facts/placeholders, contrast, quality corrections,
+  variations, caching, telemetry, reviewer parsing, executor apply/undo and a
+  comparison against the captured legacy baseline in
+  `tests/snapshots/legacy-ai-baseline.json`)
 
 ### Landing page & accounts (Stage 8)
 

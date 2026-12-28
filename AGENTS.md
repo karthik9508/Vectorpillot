@@ -39,12 +39,17 @@ npm run dev       # dev server (also regenerates the Next.js blocks above)
 npm run build     # production build; runs TypeScript checking
 npm run start     # serve the production build (run build first)
 npm run lint      # ESLint flat config
+npm test          # deterministic AI pipeline suite (tsx tests/ai-pipeline.test.ts)
 npx tsc --noEmit  # standalone type check
 npm run import:documents -- --email you@example.com  # legacy JSON import
 ```
 
-There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
-`build`, and manual/HTTP checks against a dev or production server.
+`tests/ai-pipeline.test.ts` covers the AI design pipeline (categories, styles,
+facts/placeholders, typography, layouts, variations, quality corrections,
+caching, telemetry, reviewer parsing, executor apply/undo and comparison with
+`tests/snapshots/legacy-ai-baseline.json`). Call `clearDesignPlanCache()`
+between cases that depend on cache state. Verify changes with `tsc`, `lint`,
+`build`, `npm test`, and manual/HTTP checks against a dev or production server.
 
 ## Routes and auth
 
@@ -306,6 +311,31 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
 - Never execute model output directly. Parse it, sanitize every action with
   `src/lib/ai/actions.ts`, and apply it through `src/lib/ai/executor.ts` inside
   one history batch.
+- Composite design prompts run through the deterministic multi-stage pipeline in
+  `src/lib/ai/pipeline.ts` (intent/category/brief in `design-intent.ts`, design
+  system in `design-system.ts`, colours in `color-intelligence.ts`, measured
+  typography in `typography.ts`, content in `content.ts`, layouts in
+  `layout-engine.ts`, decorative vectors in `assets.ts`, validation/correction
+  in `quality.ts`). `planner-design.ts` is a thin bridge kept for legacy call
+  sites (`isCompositeDesignPrompt`, `inferDesignBrief`, `buildDesignPlan`).
+  `layout-engine.ts` needs the matching module when adding a shape/action type.
+- Facts must never be invented: keep user-supplied facts verbatim and turn
+  missing dates, venues, prices, recipients, contact lines or menu items into
+  clearly editable bracketed placeholders with notes. Support all 18 brief kinds
+  and 10 styles; category keywords include Tamil terms, and Tamil copy uses the
+  system fallback font with notes.
+- The local pipeline runs up to 3 variations with distinct layout archetypes
+  (`archetypeFor`, never colour-only) and caches results in memory (10 min TTL,
+  64 entries); call `clearDesignPlanCache()` in tests. Plans carry `quality`,
+  `stages`, `archetype`, `variationId`/`variationName`. `validateAndCorrectPlan`
+  and `validateModelPlan` re-check both local and model plans. Telemetry
+  (request id, latency, stage timings, provider, cache, call counts, tokens,
+  estimated cost, errors) is returned by `/api/ai/plan`; never include API keys
+  or other secrets in responses.
+- Optional reviewer env (`src/lib/ai/reviewer.ts`, advisory only, merges
+  structured issues into the quality report): `VECTORPILOT_REVIEW_API_KEY`,
+  `VECTORPILOT_REVIEW_ENABLED=1` (reuse planner key), `VECTORPILOT_REVIEW_BASE_URL`,
+  `VECTORPILOT_REVIEW_MODEL`, `VECTORPILOT_REVIEW_MAX_ATTEMPTS` (1–3).
 - The deterministic offline planner must keep working with no API key. Optional
   provider env: `VECTORPILOT_AI_API_KEY` (or `OPENAI_API_KEY`),
   `VECTORPILOT_AI_BASE_URL` (default `https://api.openai.com/v1`; a full
@@ -326,20 +356,28 @@ There is no automated test suite checked in. Verify changes with `tsc`, `lint`,
   Without an image key the image task is dropped with a plan note.
 - The AI dialog always asks for confirmation before calling the planner. For
   composite design prompts it infers an editable `DesignBrief`
-  (`src/lib/ai/brief.ts`: kind, size, style, colours, headline, subtitle, CTA)
-  and shows it in `ai-needs-form.tsx`; plain edit prompts confirm the
-  instruction text. Approving submits `{ prompt, brief? }` to `/api/ai/plan`;
+  (`src/lib/ai/brief.ts`: kind, size, style, colours, headline, subtitle, CTA,
+  details/facts, contact) and shows it in `ai-needs-form.tsx`, including a
+  1–3 design-concepts picker and a plain edit prompt confirms the instruction
+  text. Approving submits `{ prompt, brief?, variations? }` to `/api/ai/plan`;
+  `parsePlanRequest` validates `variations` (1–3, default 1);
   `sanitizeDesignBrief` re-validates the brief server-side and the approved
   fields override conflicting details in both the model request
   (`approvedNeeds`) and the offline planner (`createLocalPlan` brief arg).
   Never call the model from the dialog before approval.
-- After approval the dialog auto-applies successful plans and closes; if the
-  user turns off auto-apply, generated plans are reviewed first and applying a
-  successful plan also closes the dialog. Both paths use the same sanitizer and
-  `applyAgentPlan` single history batch. Plans with failed tasks stay open for
-  inspection. Model failures fall back to the local planner with
+- After approval the dialog auto-applies successful single-concept plans and
+  closes; if the user turns off auto-apply, or when multiple design concepts
+  were requested, generated plans are reviewed in the dialog first (pick a
+  concept, optional inline task edits) and applying a successful plan closes
+  the dialog. Both paths use the same sanitizer and `applyAgentPlan` single
+  history batch. Plans with failed tasks stay open for inspection. The dialog
+  shows staged progress, supports cancelling (current document stays untouched),
+  blocks duplicate concurrent requests, and displays quality, variations,
+  stages and telemetry. Model failures fall back to the local planner with
   `fallbackReason` shown in the dialog; the HTTP request retries once with a
-  minimal payload if a provider rejects JSON mode/temperature.
+  minimal payload if a provider rejects JSON mode/temperature. `/api/ai/plan`
+  forwards `request.signal` for cancellation and responds with
+  `Cache-Control: private, no-store`.
 - Each plan task can be edited inline in review mode
   (`src/components/editor/ai-task-editor.tsx`); edits are re-validated with
   `sanitizeAgentAction` before replacing the task action. If a plan was already

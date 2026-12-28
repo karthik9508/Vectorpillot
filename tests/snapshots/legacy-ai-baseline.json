@@ -1,0 +1,72 @@
+{
+  "capturedAt": "2026-12-28T02:44:00.670Z",
+  "system": "legacy-templates-v1",
+  "snapshots": [
+    {
+      "prompt": "Create a launch poster with the title \"Launch Day\" and a Get started button",
+      "kind": "poster",
+      "width": 1200,
+      "height": 1600,
+      "taskCount": 10,
+      "textLayerCount": 3,
+      "outOfBounds": 1,
+      "textOverlaps": 0,
+      "titleFontSize": 120
+    },
+    {
+      "prompt": "Design a dark blue square social post for a summer sale with a Shop now button",
+      "kind": "social",
+      "width": 1080,
+      "height": 1080,
+      "taskCount": 9,
+      "textLayerCount": 3,
+      "outOfBounds": 2,
+      "textOverlaps": 0,
+      "titleFontSize": 108
+    },
+    {
+      "prompt": "Make a wedding invitation with the title \"Maya & Arjun\" in cream and serif type",
+      "kind": "invitation",
+      "width": 1080,
+      "height": 1350,
+      "taskCount": 13,
+      "textLayerCount": 3,
+      "outOfBounds": 0,
+      "textOverlaps": 0,
+      "titleFontSize": 97
+    },
+    {
+      "prompt": "Create a business card for Jane Doe, Creative Director, with email jane@studio.com",
+      "kind": "business",
+      "width": 1050,
+      "height": 600,
+      "taskCount": 8,
+      "textLayerCount": 3,
+      "outOfBounds": 1,
+      "textOverlaps": 0,
+      "titleFontSize": 69
+    },
+    {
+      "prompt": "Create a restaurant menu for Cafe Mocha with dishes Masala Dosa, Filter Coffee and Idli",
+      "kind": null,
+      "width": 1080,
+      "height": 1080,
+      "taskCount": 0,
+      "textLayerCount": 0,
+      "outOfBounds": 0,
+      "textOverlaps": 0,
+      "titleFontSize": 0
+    },
+    {
+      "prompt": "Create an A4 product flyer for a Diwali sale with 30% off and a QR code",
+      "kind": "flyer",
+      "width": 794,
+      "height": 1123,
+      "taskCount": 11,
+      "textLayerCount": 3,
+      "outOfBounds": 1,
+      "textOverlaps": 0,
+      "titleFontSize": 79
+    }
+  ]
+}

@@ -11,14 +11,24 @@ import { MAX_PAGE_SIZE, MIN_PAGE_SIZE } from "@/lib/editor/page-presets";
 import { normalizeHexColor } from "./actions";
 
 export const DESIGN_KIND_OPTIONS = [
-  { value: "poster", label: "Poster" },
-  { value: "flyer", label: "Flyer" },
+  { value: "poster", label: "Marketing poster" },
   { value: "social", label: "Social post" },
   { value: "story", label: "Story" },
-  { value: "banner", label: "Banner" },
-  { value: "invitation", label: "Invitation" },
-  { value: "card", label: "Greeting card" },
+  { value: "banner", label: "Banner / cover" },
+  { value: "flyer", label: "Flyer" },
+  { value: "wedding", label: "Wedding invitation" },
+  { value: "birthday", label: "Birthday invitation" },
+  { value: "invitation", label: "Invitation (general)" },
+  { value: "event", label: "Event poster" },
+  { value: "product", label: "Product advertisement" },
+  { value: "label", label: "Product label" },
+  { value: "packaging", label: "Packaging" },
   { value: "business", label: "Business card" },
+  { value: "menu", label: "Restaurant menu" },
+  { value: "certificate", label: "Certificate" },
+  { value: "announcement", label: "Corporate announcement" },
+  { value: "card", label: "Greeting card" },
+  { value: "custom", label: "Custom design" },
 ] as const;
 
 export type DesignKind = (typeof DESIGN_KIND_OPTIONS)[number]["value"];
@@ -31,6 +41,9 @@ export const DESIGN_STYLE_OPTIONS = [
   { value: "playful", label: "Playful" },
   { value: "corporate", label: "Corporate" },
   { value: "luxury", label: "Luxury" },
+  { value: "vintage", label: "Vintage" },
+  { value: "festival", label: "Festival" },
+  { value: "editorial", label: "Editorial" },
 ] as const;
 
 export type DesignStyle = (typeof DESIGN_STYLE_OPTIONS)[number]["value"];
@@ -39,6 +52,8 @@ export const DESIGN_BRIEF_LIMITS = {
   title: 120,
   subtitle: 240,
   cta: 80,
+  details: 500,
+  contact: 200,
 } as const;
 
 export type DesignBrief = {
@@ -51,6 +66,10 @@ export type DesignBrief = {
   title: string;
   subtitle: string;
   cta: string;
+  /** Optional factual details such as date, time, venue, offer or menu items. */
+  details?: string;
+  /** Optional contact line; only shown when supplied or explicitly placeheld. */
+  contact?: string;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -110,7 +129,11 @@ export function sanitizeDesignBrief(raw: unknown): DesignBrief | null {
   if (!title) return null;
   const subtitle = cleanText(record.subtitle, DESIGN_BRIEF_LIMITS.subtitle);
   const cta = cleanText(record.cta, DESIGN_BRIEF_LIMITS.cta);
-  if (subtitle === null || cta === null) return null;
+  const details = cleanText(record.details, DESIGN_BRIEF_LIMITS.details);
+  const contact = cleanText(record.contact, DESIGN_BRIEF_LIMITS.contact);
+  if (subtitle === null || cta === null || details === null || contact === null) {
+    return null;
+  }
 
   return {
     kind: record.kind,
@@ -122,5 +145,7 @@ export function sanitizeDesignBrief(raw: unknown): DesignBrief | null {
     title,
     subtitle,
     cta,
+    ...(details ? { details } : {}),
+    ...(contact ? { contact } : {}),
   };
 }

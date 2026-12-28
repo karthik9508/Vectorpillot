@@ -26,9 +26,19 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await planAgentRequest(parsed.value);
-    return Response.json(result);
+    const result = await planAgentRequest(parsed.value, {
+      signal: request.signal,
+    });
+    return Response.json(result, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
   } catch (error) {
+    if (request.signal.aborted) {
+      return Response.json(
+        { error: "The request was cancelled." },
+        { status: 499, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     console.error("Failed to plan AI request", error);
     return Response.json(
       { error: "The AI planner could not build a plan." },
