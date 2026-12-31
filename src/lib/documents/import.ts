@@ -1,5 +1,4 @@
 import { createImageShape, newId } from "@/lib/editor/factories";
-import { MAX_PAGE_SIZE, MIN_PAGE_SIZE } from "@/lib/editor/page-presets";
 import type { Artboard, Group, Page, Shape } from "@/lib/editor/types";
 import { isPdfFile, readPdfPages } from "./import-pdf";
 import { parseSvgArtwork } from "./import-svg";
@@ -22,24 +21,12 @@ function fileNameToTitle(name: string): string {
   return base || "Imported design";
 }
 
-/** PDF points are 72 DPI; the editor stores artboard pixels at 96 DPI. */
-function pdfPageToArtboard(width: number, height: number): Artboard {
-  const rawWidth = Math.max(1, width * (96 / 72));
-  const rawHeight = Math.max(1, height * (96 / 72));
-  const scale = Math.min(1, MAX_PAGE_SIZE / Math.max(rawWidth, rawHeight));
-
-  return {
-    width: Math.max(MIN_PAGE_SIZE, Math.round(rawWidth * scale)),
-    height: Math.max(MIN_PAGE_SIZE, Math.round(rawHeight * scale)),
-    background: "#ffffff",
-  };
-}
-
 /**
  * Reads a file chosen with the system file picker. SVGs are converted to
  * editor shapes; `.vectorpilot`/`.json` documents (plus legacy `.coral`) are
- * validated and restored; each PDF page imports as its own page holding a
- * full-page image layer and using the PDF page size.
+ * validated and restored; each PDF page imports as its own page using the
+ * PDF page size, with vector artwork and text as editable layers and a
+ * full-page image only when the page could not be interpreted.
  */
 export async function importDesignFile(
   file: File,
@@ -49,25 +36,30 @@ export async function importDesignFile(
 
   if (isPdfFile(file)) {
     const pdf = await readPdfPages(file, { maxPages: MAX_PAGES });
-    const pages: Page[] = pdf.pages.map((pdfPage, index) => {
-      const nextArtboard = pdfPageToArtboard(
-        pdfPage.pageWidth,
-        pdfPage.pageHeight,
+    const warnings: string[] = [];
+    if (pdf.truncated) {
+      warnings.push(
+        `Imported the first ${pdf.pages.length} of ${pdf.pageCount} pages from this PDF (up to ${MAX_PAGES} pages).`,
       );
-      const image = createImageShape(
-        { src: pdfPage.dataUrl, width: pdfPage.width, height: pdfPage.height },
-        nextArtboard,
-        pdf.pages.length > 1
-          ? `${fallbackName} · Page ${index + 1}`
-          : fallbackName,
-      );
+    }
 
-      return {
-        id: newId(),
-        name: `Page ${index + 1}`,
-        artboard: nextArtboard,
-        groups: [],
-        shapes: [
+    const pages: Page[] = pdf.pages.map((pdfPage, index) => {
+      const nextArtboard = pdfPage.artboard;
+      let shapes = pdfPage.shapes;
+
+      if (pdfPage.rasterized && pdfPage.image) {
+        const image = createImageShape(
+          {
+            src: pdfPage.image.dataUrl,
+            width: pdfPage.image.width,
+            height: pdfPage.image.height,
+          },
+          nextArtboard,
+          pdf.pages.length > 1
+            ? `${fallbackName} · Page ${index + 1}`
+            : fallbackName,
+        );
+        shapes = [
           {
             ...image,
             x: 0,
@@ -75,7 +67,20 @@ export async function importDesignFile(
             width: nextArtboard.width,
             height: nextArtboard.height,
           },
-        ],
+        ];
+      }
+
+      for (const warning of pdfPage.warnings) {
+        if (warnings.length >= 4) break;
+        if (!warnings.includes(warning)) warnings.push(warning);
+      }
+
+      return {
+        id: newId(),
+        name: `Page ${index + 1}`,
+        artboard: nextArtboard,
+        groups: [],
+        shapes,
       };
     });
     if (pages.length === 0) {
@@ -89,11 +94,7 @@ export async function importDesignFile(
       groups: primary.groups,
       shapes: primary.shapes,
       pages,
-      warnings: pdf.truncated
-        ? [
-            `Imported the first ${pages.length} of ${pdf.pageCount} pages from this PDF (up to ${MAX_PAGES} pages).`,
-          ]
-        : [],
+      warnings,
       summary:
         pages.length > 1
           ? `Imported ${pages.length} pages from this PDF`

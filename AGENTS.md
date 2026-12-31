@@ -39,7 +39,7 @@ npm run dev       # dev server (also regenerates the Next.js blocks above)
 npm run build     # production build; runs TypeScript checking
 npm run start     # serve the production build (run build first)
 npm run lint      # ESLint flat config
-npm test          # deterministic AI pipeline suite (tsx tests/ai-pipeline.test.ts)
+npm test          # deterministic AI pipeline + PDF import suites
 npx tsc --noEmit  # standalone type check
 npm run import:documents -- --email you@example.com  # legacy JSON import
 ```
@@ -48,8 +48,11 @@ npm run import:documents -- --email you@example.com  # legacy JSON import
 facts/placeholders, typography, layouts, variations, quality corrections,
 caching, telemetry, reviewer parsing, executor apply/undo and comparison with
 `tests/snapshots/legacy-ai-baseline.json`). Call `clearDesignPlanCache()`
-between cases that depend on cache state. Verify changes with `tsc`, `lint`,
-`build`, `npm test`, and manual/HTTP checks against a dev or production server.
+between cases that depend on cache state. `tests/pdf-import.test.ts` builds
+synthetic PDFs and checks the PDF operator interpreter and import flow (paths,
+strokes, curves, forms, clipping, text, images/fallback, multi-page and
+artboard sizing). Verify changes with `tsc`, `lint`, `build`, `npm test`, and
+manual/HTTP checks against a dev or production server.
 
 ## Routes and auth
 
@@ -155,10 +158,18 @@ between cases that depend on cache state. Verify changes with `tsc`, `lint`,
   `pages` load as one page.
 - System import accepts images, SVG, `.vectorpilot`/`.coral`/JSON and PDF.
   Raster images are added as image layers; SVG and VectorPilot documents replace
-  the workspace; PDFs render every page with `pdfjs-dist` in `import-pdf.ts`
-  (up to 100 pages) into one page per PDF page holding a full-page PNG image
-  layer, with each page's artboard set to that PDF page size at 96 DPI. Extra
-  PDF pages beyond the limit import with a notice.
+  the workspace; PDFs are read with `pdfjs-dist` in `import-pdf.ts` (up to 100
+  pages) into one page per PDF page, with each page's artboard set to that PDF
+  page size at 96 DPI. `pdf-vector.ts` interprets the page operator list into
+  editable layers: fills/strokes/curves/forms become `PathShape`s (multi-loop
+  fills use `holes` with even-odd), axis-aligned text becomes artistic
+  `TextShape`s, raster XObjects become `ImageShape`s, and clip regions are
+  tracked as bounding boxes. Unsupported operators (gradients/patterns,
+  rotated/vertical text, dashes, non-default caps/joins, blend/soft masks)
+  produce warnings and are skipped or approximated. A page with no extracted
+  shapes falls back to a full-page PNG render; empty pages stay empty. Extra
+  PDF pages beyond the limit import with a notice. Tests for the interpreter and
+  import flow live in `tests/pdf-import.test.ts`.
 - The legacy `.data/documents.json` file is no longer read at runtime. Leave it
   untouched; it can be imported into an existing account with the import script.
 

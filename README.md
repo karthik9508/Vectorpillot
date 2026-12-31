@@ -473,11 +473,17 @@ Postgres with row-level security.
     re-encoded so documents stay compact; transparency is preserved.
   - `.vectorpilot` / `.json` VectorPilot documents (legacy `.coral` files also
     import), restoring pages, artboards and layers
-  - **PDF documents**: every page is rendered with PDF.js as a full-page image
-    layer on its own workspace page (up to 100 pages), replacing the current
-    document; each page adopts its PDF page size mapped to 96 DPI. Larger PDFs
-    import their first 100 pages with a notice; password-protected PDFs are
-    rejected with a clear message.
+  - **PDF documents**: every page imports as its own workspace page (up to 100
+    pages), replacing the current document; each page adopts its PDF page size
+    mapped to 96 DPI. Vector fills, strokes, curves, fills with holes, embedded
+    form XObjects, solid colours, clipping boxes and axis-aligned text are
+    interpreted with PDF.js into editable VectorPilot path and text layers, and
+    embedded raster images become image layers. Gradients/patterns, rotated or
+    vertically scaled text, dashed strokes and complex clipping masks are
+    skipped or approximated with a notice. Pages that produce no editable
+    artwork (for example scanned PDFs) fall back to a full-page PNG image layer.
+    Larger PDFs import their first 100 pages with a notice; password-protected
+    PDFs are rejected with a clear message.
   - `.svg` artwork, converting `path`, `rect`, `circle`, `ellipse`, `line` and
     `text` elements (nested groups, transforms and inherited paint are baked into
     the shapes; path data supports moves, lines, cubic, smooth, quadratic and
@@ -829,7 +835,8 @@ src/lib/documents/
   pdf.ts                            Dependency-free vector PDF writer
   import.ts                         System file import entry point
   import-image.ts                   Raster images → data URLs
-  import-pdf.ts                     All PDF pages → PNG image layers (PDF.js)
+  import-pdf.ts                     PDF pages → editable layers or PNG fallback (PDF.js)
+  pdf-vector.ts                     PDF operator-list interpreter → editor shapes
   import-svg.ts                     SVG parser → editor shapes
 src/lib/ui/
   store.ts                          Dialog UI state
