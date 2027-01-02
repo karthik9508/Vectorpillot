@@ -55,15 +55,18 @@ Postgres with row-level security.
   and AI design needs) include a default palette of regular neutral, brand and
   rainbow colours you can click directly; the native picker and hex input stay
   available for custom values
-- **Image tracing**: select an Image layer and use the inspector's *Image trace*
-  panel to convert it into editable vector paths. Choose **Color** mode (up to
-  16 quantised palette colours, with optional solid-background removal) or
-  **Silhouette** mode (one dominant foreground colour, respecting transparent
-  backgrounds), pick a detail level (Low, Medium, High, Ultra), tune smoothing
-  (Sharp, Balanced, Smooth), and optionally hide the original image. Outlines
-  are fitted as closed cubic Bézier paths with transparent holes preserved via
-  even-odd fill. The traced paths are grouped, selected, placed over the image
-  and undo as one step; everything runs in the browser with no upload.
+- **Image tracing**: select an Image layer, open **Set up & preview trace** from
+  the inspector's *Image trace* section, and configure the trace before
+  generating paths. The setup dialog offers quick presets (Logo & flat art,
+  Detailed illustration, Photo & poster, Line art, Stencil), **Color** (2–24
+  quantised palette colours) or **Silhouette** mode, detail (Low, Medium, High,
+  Ultra — up to 960 px working resolution), smoothing (Sharp, Balanced, Smooth),
+  optional solid-background removal with Tight/Standard/Broad tolerance,
+  hide-original, and a live processed preview with palette swatches and trace
+  resolution. Outlines are fitted as closed cubic Bézier paths with transparent
+  holes preserved via even-odd fill. The traced paths are grouped, selected,
+  placed over the image and undo as one step; everything runs in the browser
+  with no upload.
 - Layer list with visibility toggles and nested group rows; rename layers from
   the properties panel
 - Undo / redo history (60 steps) for canvas edits
@@ -783,6 +786,7 @@ src/components/editor/
   tool-rail.tsx                     Tool switcher, Common design and shortcuts popover
   canvas.tsx                        SVG canvas, pointer interactions, overlays
   context-menu.tsx                  Right-click menu (clipboard, ordering, canvas)
+  image-trace-dialog.tsx            Pre-trace setup, presets and live preview
   inspector.tsx                     Properties, pages and layers
   pages-panel.tsx                   Page thumbnails, switching and page actions
   status-bar.tsx                    Tool, cursor, page/layer count, zoom controls
@@ -965,19 +969,24 @@ left tool rail to open the in-studio shortcut reference.
   pages are applied atomically through the editor store's one-history-step
   `applyTemplatePages` action.
 - Image tracing runs entirely client-side: `src/lib/editor/trace.ts` draws the
-  image to a detail-scaled canvas, applies an edge-preserving bilateral filter,
-  optionally removes a solid border-connected background, builds/refines the
-  palette with weighted median-cut plus perceptual k-means (or a foreground
-  silhouette), despeckles and absorbs tiny regions into their neighbours,
-  extracts sub-pixel iso-contours with a blurred mask and marching squares, and
-  fits corner-aware cubic Bézier curves after closed Ramer–Douglas–Peucker
-  simplification. Each traced layer is an ordinary closed `PathShape` in
-  workspace coordinates, optionally carrying `holes` inner loops rendered with
-  the even-odd fill rule in the canvas, SVG and PDF exports (and persisted by
-  document sanitization). The inspector's `image-trace-panel.tsx` inserts the
-  paths as one grouped undo batch and can hide the source image. Tracing adds
-  ordinary editable path layers, so exports and saved documents need no special
-  handling.
+  image to a detail-scaled canvas (220/380/640/960 px max dimension for
+  Low/Medium/High/Ultra), applies an edge-preserving bilateral filter,
+  optionally removes a solid border-connected background using a configurable
+  tolerance, builds the palette from weighted median-cut plus perceptual k-means
+  seeded from flat interior pixels (so anti-aliased edge blends do not pollute
+  the palette), or isolates a dominant foreground silhouette, despeckles and
+  absorbs tiny regions into their neighbours, snaps boundary labels with a
+  colour-plus-spatial refinement pass, extracts sub-pixel iso-contours with a
+  blurred mask and marching squares, and fits corner-aware cubic Bézier curves
+  after closed Ramer–Douglas–Peucker simplification. Each traced layer is an
+  ordinary closed `PathShape` in workspace coordinates, optionally carrying
+  `holes` inner loops rendered with the even-odd fill rule in the canvas, SVG
+  and PDF exports (and persisted by document sanitization). The inspector's
+  `image-trace-panel.tsx` opens `image-trace-dialog.tsx`, which shows a live
+  pre-trace quantised preview (`traceImagePreview`), presets and setup controls
+  before inserting the paths as one grouped undo batch and optionally hiding the
+  source image. Tracing adds ordinary editable path layers, so exports and saved
+  documents need no special handling.
 - The AI agent shares one constrained plan format between the offline planner
   and the optional model route (`src/lib/ai/types.ts`). Model output is never
   trusted directly: it is parsed into a plan, sanitized action by action, and

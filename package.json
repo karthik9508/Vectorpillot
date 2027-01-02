@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx tests/ai-pipeline.test.ts && tsx tests/pdf-import.test.ts && tsx tests/clipboard-image.test.ts",
+    "test": "tsx tests/ai-pipeline.test.ts && tsx tests/pdf-import.test.ts && tsx tests/clipboard-image.test.ts && tsx tests/image-trace.test.ts",
     "import:documents": "node --env-file-if-exists=.env.local scripts/import-local-documents.mjs"
   },
   "dependencies": {

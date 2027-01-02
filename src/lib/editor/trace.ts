@@ -33,7 +33,105 @@ export type TraceOptions = {
   smoothing?: TraceSmoothing;
   /** Colour mode only: drop a solid background connected to the border. */
   removeBackground?: boolean;
+  /**
+   * Background flood-fill tolerance (0–100, default 50). Lower values only
+   * remove pixels very close to the detected border colour; higher values also
+   * remove soft shadows/gradients near it.
+   */
+  backgroundTolerance?: number;
+  /** Optional coarse progress callback (0–100) while a trace is running. */
+  onProgress?: (progress: number) => void;
 };
+
+export type TracePresetId =
+  | "logo"
+  | "illustration"
+  | "photo"
+  | "lineart"
+  | "stencil";
+
+export type TracePreset = {
+  id: TracePresetId;
+  label: string;
+  description: string;
+  options: {
+    mode: TraceMode;
+    colors: number;
+    detail: TraceDetail;
+    smoothing: TraceSmoothing;
+    removeBackground: boolean;
+    backgroundTolerance: number;
+  };
+};
+
+/** Curated pre-trace setups shown in the setup dialog and usable in tests. */
+export const TRACE_PRESETS: readonly TracePreset[] = [
+  {
+    id: "logo",
+    label: "Logo & flat art",
+    description: "Clean shapes, a small palette and automatic background removal.",
+    options: {
+      mode: "color",
+      colors: 6,
+      detail: "high",
+      smoothing: "sharp",
+      removeBackground: true,
+      backgroundTolerance: 50,
+    },
+  },
+  {
+    id: "illustration",
+    label: "Detailed illustration",
+    description: "More colours and crisp edges for artwork with fine linework.",
+    options: {
+      mode: "color",
+      colors: 12,
+      detail: "ultra",
+      smoothing: "balanced",
+      removeBackground: false,
+      backgroundTolerance: 50,
+    },
+  },
+  {
+    id: "photo",
+    label: "Photo & poster",
+    description: "Smooth tonal areas with a rich palette and softer curves.",
+    options: {
+      mode: "color",
+      colors: 16,
+      detail: "ultra",
+      smoothing: "smooth",
+      removeBackground: false,
+      backgroundTolerance: 50,
+    },
+  },
+  {
+    id: "lineart",
+    label: "Line art",
+    description: "Traces ink or sketch lines as one crisp foreground colour.",
+    options: {
+      mode: "silhouette",
+      colors: 2,
+      detail: "high",
+      smoothing: "sharp",
+      removeBackground: false,
+      backgroundTolerance: 50,
+    },
+  },
+  {
+    id: "stencil",
+    label: "Stencil",
+    description: "Bold single-colour silhouette with cleaner, rounder contours.",
+    options: {
+      mode: "silhouette",
+      colors: 2,
+      detail: "medium",
+      smoothing: "balanced",
+      removeBackground: false,
+      backgroundTolerance: 50,
+    },
+  },
+];
 
 export type TracePath = {
   color: string;
@@ -47,10 +145,25 @@ export type TracePath = {
 export type TraceResult = {
   paths: TracePath[];
   palette: string[];
+  /** Total anchors across all traced paths and holes. */
+  nodeCount: number;
   /** True when tiny/dense regions were simplified to keep the result light. */
   truncated: boolean;
   width: number;
   height: number;
+};
+
+export type TracePreviewResult = {
+  dataUrl: string;
+  palette: string[];
+  /** Preview raster dimensions (capped for fast interactive updates). */
+  width: number;
+  height: number;
+  /** Working raster dimensions the final trace will use for this detail. */
+  traceWidth: number;
+  traceHeight: number;
+  backgroundRemoved: boolean;
+  usedTransparency: boolean;
 };
 
 type DetailSettings = {
@@ -59,32 +172,82 @@ type DetailSettings = {
   tolerance: number;
   minAreaRatio: number;
   blurWorkFactor: number;
+  maxPaths: number;
 };
 
 const DETAIL_SETTINGS: Record<TraceDetail, DetailSettings> = {
-  low: { maxDimension: 200, tolerance: 0.85, minAreaRatio: 0.0012, blurWorkFactor: 6 },
-  medium: { maxDimension: 340, tolerance: 0.55, minAreaRatio: 0.00035, blurWorkFactor: 8 },
-  high: { maxDimension: 560, tolerance: 0.38, minAreaRatio: 0.00012, blurWorkFactor: 10 },
-  ultra: { maxDimension: 820, tolerance: 0.26, minAreaRatio: 0.00004, blurWorkFactor: 12 },
+  low: {
+    maxDimension: 220,
+    tolerance: 0.85,
+    minAreaRatio: 0.0012,
+    blurWorkFactor: 6,
+    maxPaths: 300,
+  },
+  medium: {
+    maxDimension: 380,
+    tolerance: 0.55,
+    minAreaRatio: 0.00035,
+    blurWorkFactor: 8,
+    maxPaths: 550,
+  },
+  high: {
+    maxDimension: 640,
+    tolerance: 0.34,
+    minAreaRatio: 0.00012,
+    blurWorkFactor: 10,
+    maxPaths: 800,
+  },
+  ultra: {
+    maxDimension: 960,
+    tolerance: 0.22,
+    minAreaRatio: 0.00004,
+    blurWorkFactor: 12,
+    maxPaths: 1200,
+  },
 };
 
 type SmoothingSettings = {
   sigma: number;
   majorityPasses: number;
   bilateralSigma: number;
+  /** Number of boundary-aware label refinement passes. */
+  boundaryPasses: number;
+  /** Spatial disagreement cost (perceptual distance squared) per neighbour. */
+  boundaryPenalty: number;
 };
 
 const SMOOTHING_SETTINGS: Record<TraceSmoothing, SmoothingSettings> = {
-  sharp: { sigma: 0.65, majorityPasses: 0, bilateralSigma: 14 },
-  balanced: { sigma: 0.9, majorityPasses: 1, bilateralSigma: 22 },
-  smooth: { sigma: 1.2, majorityPasses: 2, bilateralSigma: 32 },
+  sharp: {
+    sigma: 0.62,
+    majorityPasses: 0,
+    bilateralSigma: 12,
+    boundaryPasses: 1,
+    boundaryPenalty: 6000,
+  },
+  balanced: {
+    sigma: 0.88,
+    majorityPasses: 1,
+    bilateralSigma: 20,
+    boundaryPasses: 1,
+    boundaryPenalty: 13000,
+  },
+  smooth: {
+    sigma: 1.18,
+    majorityPasses: 2,
+    bilateralSigma: 30,
+    boundaryPasses: 2,
+    boundaryPenalty: 22000,
+  },
 };
 
 /** Keep traced groups light enough to edit and save comfortably. */
-const MAX_TRACE_PATHS = 800;
 const MAX_TRACE_NODES_PER_PATH = 3800;
-const MAX_TOTAL_TRACE_NODES = 80_000;
+const MAX_TOTAL_TRACE_NODES = 120_000;
 const MAX_PALETTE_COLORS = 24;
+/** Preview renders at most this large for responsive setup feedback. */
+export const TRACE_PREVIEW_MAX_DIMENSION = 360;
+/** Flat interior pixels (local delta below this) seed the palette. */
+const PALETTE_EDGE_DELTA = 36;
 /** Slightly expand regions to overlap neighbours and hide hairline seams. */
 const MARCHING_LEVEL = 0.43;
 const CORNER_COS = Math.cos((60 * Math.PI) / 180);
@@ -92,6 +255,23 @@ const MIN_LOOP_AREA = 0.02;
 
 type Rgb = [number, number, number];
 type WeightedColor = { r: number; g: number; b: number; count: number };
+
+/** Working raster dimensions for a source image at a detail level. */
+export function traceWorkingSize(
+  naturalWidth: number,
+  naturalHeight: number,
+  detail: TraceDetail,
+): { width: number; height: number } {
+  const settings = DETAIL_SETTINGS[detail] ?? DETAIL_SETTINGS.medium;
+  const scale = Math.min(
+    1,
+    settings.maxDimension / Math.max(naturalWidth, naturalHeight),
+  );
+  return {
+    width: Math.max(1, Math.round(naturalWidth * scale)),
+    height: Math.max(1, Math.round(naturalHeight * scale)),
+  };
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -451,10 +631,11 @@ function strongestColor(
  * colour-tolerant flood fill, then trims one pixel of anti-aliased fringe.
  * Returns a mask where 1 means background and 0 means foreground.
  */
-function detectSolidBackground(
+export function detectSolidBackground(
   data: Uint8ClampedArray,
   width: number,
   height: number,
+  tolerance = 50,
 ): Uint8Array {
   const pixelCount = width * height;
   const background = new Uint8Array(pixelCount);
@@ -509,8 +690,16 @@ function detectSolidBackground(
   const queue = new Int32Array(pixelCount);
   let head = 0;
   let tail = 0;
-  const seedThreshold = 46 * 46;
-  const growThreshold = 34 * 34;
+  const normalizedTolerance = clamp(
+    Number.isFinite(tolerance) ? tolerance : 50,
+    0,
+    100,
+  );
+  // 25 -> strict (~35/24), 50 -> standard (46/34), 75 -> broad (57/44).
+  const seedBand = 24 + normalizedTolerance * 0.44;
+  const growBand = 14 + normalizedTolerance * 0.4;
+  const seedThreshold = seedBand * seedBand;
+  const growThreshold = growBand * growBand;
 
   const trySeed = (x: number, y: number) => {
     const index = y * width + x;
@@ -604,8 +793,10 @@ function detectSolidBackground(
 // Denoise / smoothing
 // ---------------------------------------------------------------------------
 
-/** Fast 3×3 edge-preserving bilateral filter over RGBA pixels. */
-function bilateralFilter(
+/**
+ * Fast 3×3 edge-preserving bilateral filter over RGBA pixels.
+ */
+export function bilateralFilter(
   data: Uint8ClampedArray,
   width: number,
   height: number,
@@ -859,6 +1050,109 @@ function cleanIndexMap(
 }
 
 /**
+ * Boundary-aware label refinement (ICM). Only pixels touching a colour
+ * boundary are considered; each candidate label from the 3×3 neighbourhood is
+ * scored by its perceptual colour fit plus a penalty per disagreeing neighbour.
+ * This removes anti-aliased fringe ribbons between flat colours while keeping
+ * genuine thin lines and real colour edges intact. Foreground/background
+ * boundaries are left untouched so cut-outs stay exact.
+ */
+export function refineBoundaryLabels(
+  indices: Int16Array,
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  palette: Rgb[],
+  passes: number,
+  penalty: number,
+): void {
+  if (passes <= 0 || palette.length <= 1 || width < 3 || height < 3) return;
+  let source: Int16Array = indices;
+  let buffer: Int16Array = new Int16Array(indices.length);
+  const candidates = new Int32Array(9);
+
+  for (let pass = 0; pass < passes; pass += 1) {
+    buffer.set(source);
+    for (let y = 1; y < height - 1; y += 1) {
+      const row = y * width;
+      for (let x = 1; x < width - 1; x += 1) {
+        const index = row + x;
+        const own = source[index];
+        if (own < 0) continue;
+        if (
+          source[index - 1] === own &&
+          source[index + 1] === own &&
+          source[index - width] === own &&
+          source[index + width] === own
+        ) {
+          continue;
+        }
+
+        let candidateCount = 0;
+        let touchesBackground = false;
+        for (let dy = -1; dy <= 1 && !touchesBackground; dy += 1) {
+          const nRow = index + dy * width;
+          for (let dx = -1; dx <= 1; dx += 1) {
+            const label = source[nRow + dx];
+            if (label < 0) {
+              touchesBackground = true;
+              break;
+            }
+            let seen = false;
+            for (let i = 0; i < candidateCount; i += 1) {
+              if (candidates[i] === label) {
+                seen = true;
+                break;
+              }
+            }
+            if (!seen) candidates[candidateCount++] = label;
+          }
+        }
+        if (touchesBackground || candidateCount <= 1) continue;
+
+        const offset = index * 4;
+        const r = data[offset];
+        const g = data[offset + 1];
+        const b = data[offset + 2];
+
+        const score = (label: number): number => {
+          const [pr, pg, pb] = palette[label];
+          let mismatches = 0;
+          for (let dy = -1; dy <= 1; dy += 1) {
+            const nRow = index + dy * width;
+            for (let dx = -1; dx <= 1; dx += 1) {
+              if (dx === 0 && dy === 0) continue;
+              if (source[nRow + dx] !== label) mismatches += 1;
+            }
+          }
+          return (
+            redmeanDistanceSq(r, g, b, pr, pg, pb) +
+            mismatches * penalty
+          );
+        };
+
+        let bestLabel = own;
+        let bestCost = score(own);
+        for (let i = 0; i < candidateCount; i += 1) {
+          const label = candidates[i];
+          if (label === own) continue;
+          const cost = score(label);
+          if (cost < bestCost - 1e-6) {
+            bestCost = cost;
+            bestLabel = label;
+          }
+        }
+        buffer[index] = bestLabel;
+      }
+    }
+    const swap = source;
+    source = buffer;
+    buffer = swap;
+  }
+  if (source !== indices) indices.set(source);
+}
+
+/**
  * Merges regions matching `shouldAbsorb` into their largest adjacent neighbour
  * so every pixel stays covered and no tiny islands become stray holes.
  */
@@ -1012,7 +1306,7 @@ type ContourEdge = "T" | "R" | "B" | "L";
  * Marching squares over a sample field with extra ring samples. Segment
  * endpoints are cached by grid-edge key so loops stitch exactly.
  */
-function marchingSquaresLoops(
+export function marchingSquaresLoops(
   field: Float32Array,
   gw: number,
   gh: number,
@@ -1233,7 +1527,7 @@ function marchingSquaresLoops(
 // Contour simplification / Bézier fitting
 // ---------------------------------------------------------------------------
 
-function signedArea(points: Point[]): number {
+export function signedArea(points: Point[]): number {
   let sum = 0;
   for (let index = 0; index < points.length; index += 1) {
     const current = points[index];
@@ -1243,7 +1537,10 @@ function signedArea(points: Point[]): number {
   return sum / 2;
 }
 
-function simplifyClosedLoop(points: Point[], tolerance: number): Point[] {
+export function simplifyClosedLoop(
+  points: Point[],
+  tolerance: number,
+): Point[] {
   if (points.length < 3) return [];
   const deduped: Point[] = [];
   for (const point of points) {
@@ -1300,7 +1597,7 @@ function simplifyClosedLoop(points: Point[], tolerance: number): Point[] {
  * cubic Catmull-Rom style handles (clamped by the shorter neighbour span),
  * while sharp corners stay as straight anchors.
  */
-function polygonToPathNodes(loop: Point[]): PathNode[] {
+export function polygonToPathNodes(loop: Point[]): PathNode[] {
   const count = loop.length;
   if (count < 3) return [];
   const nodes: PathNode[] = loop.map((point) => ({ x: point.x, y: point.y }));
@@ -1465,21 +1762,21 @@ function extractRegionContours(
 }
 
 // ---------------------------------------------------------------------------
-// Main entry
+// Shared raster preparation (used by trace + setup preview)
 // ---------------------------------------------------------------------------
 
-/**
- * Traces an image layer into closed vector paths positioned over the same
- * area as the original image. Runs entirely in the browser.
- */
-export async function traceImageShape(
+type TracePixels = {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+  naturalWidth: number;
+  naturalHeight: number;
+};
+
+async function loadTracePixels(
   shape: ImageShape,
-  options: TraceOptions,
-): Promise<TraceResult> {
-  const settings = DETAIL_SETTINGS[options.detail] ?? DETAIL_SETTINGS.medium;
-  const smoothing =
-    SMOOTHING_SETTINGS[options.smoothing ?? "balanced"] ??
-    SMOOTHING_SETTINGS.balanced;
+  maxDimension: number,
+): Promise<TracePixels> {
   const image = await loadImage(shape.src);
   const naturalWidth = image.naturalWidth || shape.naturalWidth;
   const naturalHeight = image.naturalHeight || shape.naturalHeight;
@@ -1489,11 +1786,10 @@ export async function traceImageShape(
 
   const scale = Math.min(
     1,
-    settings.maxDimension / Math.max(naturalWidth, naturalHeight),
+    maxDimension / Math.max(naturalWidth, naturalHeight),
   );
   const width = Math.max(1, Math.round(naturalWidth * scale));
   const height = Math.max(1, Math.round(naturalHeight * scale));
-  const pixelCount = width * height;
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -1513,10 +1809,55 @@ export async function traceImageShape(
   } catch {
     throw new Error("Could not read this image's pixels to trace it.");
   }
+  return { data, width, height, naturalWidth, naturalHeight };
+}
+
+type PreparedTraceData = {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+  pixelCount: number;
+  naturalWidth: number;
+  naturalHeight: number;
+  palette: string[];
+  paletteRgb: Rgb[];
+  indices: Int16Array;
+  backgroundRemoved: boolean;
+  usedTransparency: boolean;
+};
+
+function hexToRgb(hex: string): Rgb {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match) return [17, 24, 39];
+  const value = Number.parseInt(match[1], 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+async function prepareTraceData(
+  shape: ImageShape,
+  options: TraceOptions,
+  maxDimensionOverride?: number,
+): Promise<PreparedTraceData> {
+  const settings = DETAIL_SETTINGS[options.detail] ?? DETAIL_SETTINGS.medium;
+  const smoothing =
+    SMOOTHING_SETTINGS[options.smoothing ?? "balanced"] ??
+    SMOOTHING_SETTINGS.balanced;
+  const maxDimension = Math.max(
+    1,
+    maxDimensionOverride ?? settings.maxDimension,
+  );
+  const pixels = await loadTracePixels(shape, maxDimension);
+  const { width, height, naturalWidth, naturalHeight } = pixels;
+  const pixelCount = width * height;
 
   // Edge-preserving denoise before quantisation removes JPEG speckles while
   // keeping crisp colour boundaries.
-  data = bilateralFilter(data, width, height, smoothing.bilateralSigma);
+  const data = bilateralFilter(
+    pixels.data,
+    width,
+    height,
+    smoothing.bilateralSigma,
+  );
 
   // Classify transparent pixels and optional opaque background removal.
   let transparentCount = 0;
@@ -1524,6 +1865,7 @@ export async function traceImageShape(
     if (data[index * 4 + 3] < 128) transparentCount += 1;
   }
   const hasTransparency = transparentCount > 0;
+  const tolerance = options.backgroundTolerance ?? 50;
   let backgroundMask: Uint8Array | null = null;
 
   if (options.mode === "silhouette") {
@@ -1533,31 +1875,33 @@ export async function traceImageShape(
         if (data[index * 4 + 3] < 128) backgroundMask[index] = 1;
       }
     } else {
-      backgroundMask = detectSolidBackground(data, width, height);
+      backgroundMask = detectSolidBackground(data, width, height, tolerance);
     }
   } else if (options.removeBackground && !hasTransparency) {
-    backgroundMask = detectSolidBackground(data, width, height);
+    backgroundMask = detectSolidBackground(data, width, height, tolerance);
   }
 
-  const foregroundCount = (() => {
-    let count = 0;
-    for (let index = 0; index < pixelCount; index += 1) {
-      if (data[index * 4 + 3] < 128) continue;
-      if (backgroundMask && backgroundMask[index] === 1) continue;
-      count += 1;
+  let foregroundCount = 0;
+  let backgroundRemovedPixels = 0;
+  for (let index = 0; index < pixelCount; index += 1) {
+    if (data[index * 4 + 3] < 128) continue;
+    if (backgroundMask && backgroundMask[index] === 1) {
+      backgroundRemovedPixels += 1;
+      continue;
     }
-    return count;
-  })();
+    foregroundCount += 1;
+  }
   if (foregroundCount === 0) {
     if (options.mode === "silhouette" || options.removeBackground) {
       throw new Error(
-        "No clear foreground was found. Try Color mode or adjust the image.",
+        "No clear foreground was found. Try Color mode, lower the background tolerance or adjust the image.",
       );
     }
     throw new Error("This image has no visible pixels to trace.");
   }
 
   let palette: string[];
+  let paletteRgb: Rgb[];
   let indices: Int16Array;
 
   if (options.mode === "silhouette") {
@@ -1569,45 +1913,144 @@ export async function traceImageShape(
     }
     const color = strongestColor(data, keep, pixelCount) ?? "#111827";
     palette = [color];
+    paletteRgb = [hexToRgb(color)];
     indices = new Int16Array(pixelCount);
     for (let index = 0; index < pixelCount; index += 1) {
       indices[index] = keep[index] === 1 ? 0 : -1;
     }
   } else {
-    // 5-bit RGB histogram (32768 bins) for fast, stable palette estimation.
+    // 5-bit RGB histogram (32768 bins). A second histogram collects only flat
+    // interior pixels: excluding high-gradient pixels prevents anti-aliased
+    // boundary blends from polluting the palette with halo colours.
     const BIN_COUNT = 32 * 32 * 32;
-    const counts = new Int32Array(BIN_COUNT);
-    const sumR = new Float64Array(BIN_COUNT);
-    const sumG = new Float64Array(BIN_COUNT);
-    const sumB = new Float64Array(BIN_COUNT);
-    for (let index = 0; index < pixelCount; index += 1) {
-      const offset = index * 4;
-      if (data[offset + 3] < 128) continue;
-      if (backgroundMask && backgroundMask[index] === 1) continue;
-      const r = data[offset];
-      const g = data[offset + 1];
-      const b = data[offset + 2];
-      const bin = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
-      counts[bin] += 1;
-      sumR[bin] += r;
-      sumG[bin] += g;
-      sumB[bin] += b;
+    const allCounts = new Int32Array(BIN_COUNT);
+    const allR = new Float64Array(BIN_COUNT);
+    const allG = new Float64Array(BIN_COUNT);
+    const allB = new Float64Array(BIN_COUNT);
+    const flatCounts = new Int32Array(BIN_COUNT);
+    const flatR = new Float64Array(BIN_COUNT);
+    const flatG = new Float64Array(BIN_COUNT);
+    const flatB = new Float64Array(BIN_COUNT);
+    let opaqueCount = 0;
+    let flatPixelCount = 0;
+
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const index = y * width + x;
+        const offset = index * 4;
+        if (data[offset + 3] < 128) continue;
+        if (backgroundMask && backgroundMask[index] === 1) continue;
+        opaqueCount += 1;
+        const r = data[offset];
+        const g = data[offset + 1];
+        const b = data[offset + 2];
+        const bin = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+        allCounts[bin] += 1;
+        allR[bin] += r;
+        allG[bin] += g;
+        allB[bin] += b;
+
+        let flat = true;
+        if (x > 0) {
+          const n = index - 1;
+          const no = offset - 4;
+          if (
+            data[no + 3] < 128 ||
+            (backgroundMask && backgroundMask[n] === 1) ||
+            Math.max(
+              Math.abs(data[no] - r),
+              Math.abs(data[no + 1] - g),
+              Math.abs(data[no + 2] - b),
+            ) > PALETTE_EDGE_DELTA
+          ) {
+            flat = false;
+          }
+        }
+        if (flat && x < width - 1) {
+          const n = index + 1;
+          const no = offset + 4;
+          if (
+            data[no + 3] < 128 ||
+            (backgroundMask && backgroundMask[n] === 1) ||
+            Math.max(
+              Math.abs(data[no] - r),
+              Math.abs(data[no + 1] - g),
+              Math.abs(data[no + 2] - b),
+            ) > PALETTE_EDGE_DELTA
+          ) {
+            flat = false;
+          }
+        }
+        if (flat && y > 0) {
+          const n = index - width;
+          const no = offset - width * 4;
+          if (
+            data[no + 3] < 128 ||
+            (backgroundMask && backgroundMask[n] === 1) ||
+            Math.max(
+              Math.abs(data[no] - r),
+              Math.abs(data[no + 1] - g),
+              Math.abs(data[no + 2] - b),
+            ) > PALETTE_EDGE_DELTA
+          ) {
+            flat = false;
+          }
+        }
+        if (flat && y < height - 1) {
+          const n = index + width;
+          const no = offset + width * 4;
+          if (
+            data[no + 3] < 128 ||
+            (backgroundMask && backgroundMask[n] === 1) ||
+            Math.max(
+              Math.abs(data[no] - r),
+              Math.abs(data[no + 1] - g),
+              Math.abs(data[no + 2] - b),
+            ) > PALETTE_EDGE_DELTA
+          ) {
+            flat = false;
+          }
+        }
+        if (flat) {
+          flatPixelCount += 1;
+          flatCounts[bin] += 1;
+          flatR[bin] += r;
+          flatG[bin] += g;
+          flatB[bin] += b;
+        }
+      }
     }
-    const weighted: WeightedColor[] = [];
+
+    const allWeighted: WeightedColor[] = [];
+    const flatWeighted: WeightedColor[] = [];
     const binR = new Float32Array(BIN_COUNT);
     const binG = new Float32Array(BIN_COUNT);
     const binB = new Float32Array(BIN_COUNT);
     for (let bin = 0; bin < BIN_COUNT; bin += 1) {
-      const count = counts[bin];
+      const count = allCounts[bin];
       if (count === 0) continue;
-      const r = sumR[bin] / count;
-      const g = sumG[bin] / count;
-      const b = sumB[bin] / count;
+      const r = allR[bin] / count;
+      const g = allG[bin] / count;
+      const b = allB[bin] / count;
       binR[bin] = r;
       binG[bin] = g;
       binB[bin] = b;
-      weighted.push({ r, g, b, count });
+      allWeighted.push({ r, g, b, count });
+      const flat = flatCounts[bin];
+      if (flat > 0) {
+        flatWeighted.push({
+          r: flatR[bin] / flat,
+          g: flatG[bin] / flat,
+          b: flatB[bin] / flat,
+          count: flat,
+        });
+      }
     }
+    const weighted =
+      flatWeighted.length > 0 &&
+      flatPixelCount >= Math.max(256, opaqueCount * 0.1)
+        ? flatWeighted
+        : allWeighted;
 
     const requested = clamp(
       Math.round(Number.isFinite(options.colors) ? options.colors : 4),
@@ -1616,7 +2059,7 @@ export async function traceImageShape(
     );
     const seeded = medianCut(weighted, requested);
     const refined = refinePalette(weighted, seeded);
-    const paletteRgb = mergeSimilarPalette(weighted, refined);
+    paletteRgb = mergeSimilarPalette(weighted, refined);
     palette = paletteRgb.map(([r, g, b]) => rgbToHex(r, g, b));
 
     // Cache bin -> nearest palette index for fast pixel assignment.
@@ -1656,6 +2099,59 @@ export async function traceImageShape(
   }
 
   cleanIndexMap(indices, width, height, smoothing.majorityPasses);
+  refineBoundaryLabels(
+    indices,
+    data,
+    width,
+    height,
+    paletteRgb,
+    smoothing.boundaryPasses,
+    smoothing.boundaryPenalty,
+  );
+
+  return {
+    data,
+    width,
+    height,
+    pixelCount,
+    naturalWidth,
+    naturalHeight,
+    palette,
+    paletteRgb,
+    indices,
+    backgroundRemoved: backgroundRemovedPixels > 0,
+    usedTransparency: hasTransparency,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Main entry
+// ---------------------------------------------------------------------------
+
+/**
+ * Traces an image layer into closed vector paths positioned over the same
+ * area as the original image. Runs entirely in the browser.
+ */
+export async function traceImageShape(
+  shape: ImageShape,
+  options: TraceOptions,
+): Promise<TraceResult> {
+  const settings = DETAIL_SETTINGS[options.detail] ?? DETAIL_SETTINGS.medium;
+  const smoothing =
+    SMOOTHING_SETTINGS[options.smoothing ?? "balanced"] ??
+    SMOOTHING_SETTINGS.balanced;
+  const report = (value: number) => {
+    try {
+      options.onProgress?.(clamp(Math.round(value), 0, 100));
+    } catch {
+      // Progress callbacks are advisory; never interrupt a trace for one.
+    }
+  };
+  report(2);
+  const prepared = await prepareTraceData(shape, options);
+  report(25);
+  const { width, height, pixelCount, indices } = prepared;
+  let palette = prepared.palette;
 
   const minArea = Math.max(
     2,
@@ -1670,11 +2166,16 @@ export async function traceImageShape(
 
   // Keep the region count inside the path cap before contour tracing. Absorb
   // the smallest regions into neighbours so no transparent gaps are left.
-  for (let attempt = 0; attempt < 4 && maps.regions.length > MAX_TRACE_PATHS; attempt += 1) {
+  for (
+    let attempt = 0;
+    attempt < 4 && maps.regions.length > settings.maxPaths;
+    attempt += 1
+  ) {
     const sortedAreas = maps.regions
       .map((region) => region.area)
       .sort((a, b) => b - a);
-    const cutoff = sortedAreas[Math.min(MAX_TRACE_PATHS, sortedAreas.length - 1)];
+    const cutoff =
+      sortedAreas[Math.min(settings.maxPaths, sortedAreas.length - 1)];
     maps = absorbRegions(
       indices,
       width,
@@ -1732,10 +2233,19 @@ export async function traceImageShape(
 
   type PendingPath = TracePath & { boundsArea: number };
   const pending: PendingPath[] = [];
-  let truncated = maps.regions.length > MAX_TRACE_PATHS;
+  let truncated = maps.regions.length > settings.maxPaths;
   let totalNodes = 0;
+  let lastYield = Date.now();
 
-  for (const region of regions) {
+  for (let regionIndex = 0; regionIndex < regions.length; regionIndex += 1) {
+    if (regionIndex % 8 === 0) {
+      report(25 + (regionIndex / regions.length) * 72);
+      if (Date.now() - lastYield > 28) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        lastYield = Date.now();
+      }
+    }
+    const region = regions[regionIndex];
     const loops = extractRegionContours(
       maps.labels,
       width,
@@ -1834,8 +2344,8 @@ export async function traceImageShape(
 
   // Larger bounding boxes first so contained regions paint over outer shapes.
   pending.sort((a, b) => b.boundsArea - a.boundsArea || b.area - a.area);
-  if (pending.length > MAX_TRACE_PATHS) {
-    pending.length = MAX_TRACE_PATHS;
+  if (pending.length > settings.maxPaths) {
+    pending.length = settings.maxPaths;
     truncated = true;
   }
 
@@ -1851,5 +2361,68 @@ export async function traceImageShape(
   const usedPalette = palette.filter((color) => usedColors.has(color));
   palette = usedPalette.length > 0 ? usedPalette : palette;
 
-  return { paths, palette, truncated, width, height };
+  report(100);
+  return {
+    paths,
+    palette,
+    nodeCount: totalNodes,
+    truncated,
+    width,
+    height,
+  };
+}
+
+/**
+ * Fast pre-trace preview: runs the same denoise, background removal, palette
+ * extraction and edge cleanup as the tracer at a preview-friendly resolution
+ * and returns a PNG data URL of the quantised result (transparent cut-outs
+ * stay transparent). Used by the setup dialog before generating paths.
+ */
+export async function traceImagePreview(
+  shape: ImageShape,
+  options: TraceOptions,
+): Promise<TracePreviewResult> {
+  const settings = DETAIL_SETTINGS[options.detail] ?? DETAIL_SETTINGS.medium;
+  const previewDimension = Math.min(
+    settings.maxDimension,
+    TRACE_PREVIEW_MAX_DIMENSION,
+  );
+  const prepared = await prepareTraceData(
+    shape,
+    options,
+    previewDimension,
+  );
+  const { width, height, indices, paletteRgb, naturalWidth, naturalHeight } =
+    prepared;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) {
+    throw new Error("This browser cannot render a trace preview.");
+  }
+  const imageData = context.createImageData(width, height);
+  const out = imageData.data;
+  for (let index = 0; index < indices.length; index += 1) {
+    const label = indices[index];
+    if (label < 0) continue;
+    const color = paletteRgb[label] ?? [17, 24, 39];
+    const offset = index * 4;
+    out[offset] = color[0];
+    out[offset + 1] = color[1];
+    out[offset + 2] = color[2];
+    out[offset + 3] = 255;
+  }
+  context.putImageData(imageData, 0, 0);
+  const working = traceWorkingSize(naturalWidth, naturalHeight, options.detail);
+  return {
+    dataUrl: canvas.toDataURL("image/png"),
+    palette: prepared.palette,
+    width,
+    height,
+    traceWidth: working.width,
+    traceHeight: working.height,
+    backgroundRemoved: prepared.backgroundRemoved,
+    usedTransparency: prepared.usedTransparency,
+  };
 }

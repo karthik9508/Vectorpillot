@@ -39,7 +39,7 @@ npm run dev       # dev server (also regenerates the Next.js blocks above)
 npm run build     # production build; runs TypeScript checking
 npm run start     # serve the production build (run build first)
 npm run lint      # ESLint flat config
-npm test          # deterministic AI pipeline + PDF import + clipboard suites
+npm test          # deterministic AI pipeline + PDF import + clipboard + trace suites
 npx tsc --noEmit  # standalone type check
 npm run import:documents -- --email you@example.com  # legacy JSON import
 ```
@@ -52,7 +52,10 @@ between cases that depend on cache state. `tests/pdf-import.test.ts` builds
 synthetic PDFs and checks the PDF operator interpreter and import flow (paths,
 strokes, curves, forms, clipping, text, images/fallback, multi-page and
 artboard sizing). `tests/clipboard-image.test.ts` checks MIME sniffing,
-clipboard image extraction and exact-byte data URL preservation. Verify changes
+clipboard image extraction and exact-byte data URL preservation.
+`tests/image-trace.test.ts` checks trace presets/working sizes, background
+tolerance detection, boundary label refinement, marching-squares contours
+(including holes) and simplification/Bézier fitting. Verify changes
 with `tsc`, `lint`, `build`, `npm test`, and manual/HTTP checks against a dev or
 production server.
 
@@ -301,11 +304,18 @@ production server.
   inspector sections show the same **Bulk generate from data…** button and the
   Code tools flyout includes a bulk entry; `openBulkCodes(kind)` preselects the
   requested code type.
-- Image tracing (`src/lib/editor/trace.ts`, `image-trace-panel.tsx`) produces
-  ordinary closed Bézier `PathShape` layers in one history batch and is purely
-  client-side. Keep it self-contained (no server route or upload), cap path and
-  node counts so traced results stay editable/saveable, and preserve the
-  source image layer unless the user opts to hide it.
+- Image tracing (`src/lib/editor/trace.ts`, `image-trace-panel.tsx`,
+  `image-trace-dialog.tsx`) produces ordinary closed Bézier `PathShape` layers
+  in one history batch and is purely client-side. The inspector panel opens the
+  pre-trace setup dialog with presets (`TRACE_PRESETS`), palette/detail/
+  smoothing/background-tolerance controls, live quantised preview
+  (`traceImagePreview`, capped at `TRACE_PREVIEW_MAX_DIMENSION`) and progress
+  (`onProgress`). Keep it self-contained (no server route or upload), cap path
+  and node counts per detail level so traced results stay editable/saveable,
+  and preserve the source image layer unless the user opts to hide it.
+  Palette seeding excludes high-gradient pixels and boundary labels are refined
+  spatially; keep these deterministic helpers covered by
+  `tests/image-trace.test.ts`.
 - Common design presets live in `src/lib/editor/common-shapes.ts` and open from
   the tool rail's **Common design** flyout (`tool-rail.tsx`). Presets are filled
   24×24 SVG icon paths parsed into ordinary closed Bézier `PathShape` layers
