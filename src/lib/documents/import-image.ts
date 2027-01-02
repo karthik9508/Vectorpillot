@@ -32,17 +32,18 @@ function isJpegFile(file: File): boolean {
   return file.type === "image/jpeg" || /\.jpe?g$/i.test(file.name);
 }
 
-type LoadedImage = {
+export type LoadedImage = {
   source: CanvasImageSource;
   width: number;
   height: number;
   release: () => void;
 };
 
-async function loadImage(file: File): Promise<LoadedImage> {
+/** Decodes a browser-supported image blob and exposes its natural size. */
+export async function loadImage(blob: Blob): Promise<LoadedImage> {
   if (typeof createImageBitmap === "function") {
     try {
-      const bitmap = await createImageBitmap(file);
+      const bitmap = await createImageBitmap(blob);
       if (bitmap.width > 0 && bitmap.height > 0) {
         return {
           source: bitmap,
@@ -57,7 +58,7 @@ async function loadImage(file: File): Promise<LoadedImage> {
     }
   }
 
-  const url = URL.createObjectURL(file);
+  const url = URL.createObjectURL(blob);
   const image = new Image();
   image.decoding = "sync";
 

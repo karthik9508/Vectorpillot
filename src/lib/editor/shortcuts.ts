@@ -18,7 +18,7 @@ export const EDITOR_SHORTCUTS: readonly (readonly [keys: string, action: string]
   ["T / B / C / V", "Align selected: top / bottom / center / middle"],
   ["Ctrl/⌘ G", "Group selection"],
   ["Ctrl/⌘ ⇧ G", "Ungroup selection"],
-  ["Ctrl/⌘ C / X / V", "Copy, cut, paste"],
+  ["Ctrl/⌘ C / X / V", "Copy, cut, paste layers or clipboard images"],
   ["Ctrl/⌘ D", "Duplicate selection"],
   ["Ctrl/⌘ A", "Select all layers"],
   ["Ctrl/⌘ [ / ]", "Send back / bring forward"],

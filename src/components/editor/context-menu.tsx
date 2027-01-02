@@ -24,6 +24,7 @@ import {
   Ungroup,
   type LucideIcon,
 } from "lucide-react";
+import { pasteFromClipboard } from "@/lib/documents/actions";
 import { useEditorStore } from "@/lib/editor/store";
 import {
   EDIT_SHAPE_EVENT,
@@ -134,6 +135,11 @@ export function ContextMenu() {
       selectedShapes[0].type === "qr")
       ? selectedShapes[0]
       : null;
+  const hasInternalClipboard = Boolean(clipboard && clipboard.shapes.length > 0);
+  const canReadSystemClipboard =
+    typeof navigator !== "undefined" &&
+    typeof navigator.clipboard?.read === "function";
+  const canPaste = hasInternalClipboard || canReadSystemClipboard;
 
   const shapeEntries = (): MenuEntry[] => {
     const entries: MenuEntry[] = [
@@ -155,8 +161,8 @@ export function ContextMenu() {
         label: "Paste",
         icon: ClipboardPaste,
         shortcut: "Ctrl/⌘ V",
-        disabled: !clipboard || clipboard.shapes.length === 0,
-        onSelect: run(() => useEditorStore.getState().pasteClipboard()),
+        disabled: !canPaste,
+        onSelect: run(() => void pasteFromClipboard()),
       },
       {
         label: "Duplicate",
@@ -245,8 +251,8 @@ export function ContextMenu() {
         label: "Paste",
         icon: ClipboardPaste,
         shortcut: "Ctrl/⌘ V",
-        disabled: !clipboard || clipboard.shapes.length === 0,
-        onSelect: run(() => useEditorStore.getState().pasteClipboard()),
+        disabled: !canPaste,
+        onSelect: run(() => void pasteFromClipboard()),
       },
       {
         label: "Select all",

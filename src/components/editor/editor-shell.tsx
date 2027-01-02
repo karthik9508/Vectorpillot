@@ -5,9 +5,14 @@ import type { AuthUser } from "@/lib/auth/types";
 import type { BillingStatus } from "@/lib/billing/plans";
 import { useBillingStore } from "@/lib/billing/store";
 import {
+  hasFreshInternalClipboard,
   hasUnsavedChanges,
+  noteInternalClipboardCopy,
+  noteWindowBlur,
+  pasteClipboardImages,
   saveCurrentDocument,
 } from "@/lib/documents/actions";
+import { getClipboardImageFiles } from "@/lib/documents/clipboard-image";
 import { ALIGN_SHORTCUT_KEY_TO_MODE } from "@/lib/editor/arrange";
 import { initCustomFonts, useFontStore } from "@/lib/editor/fonts";
 import { useEditorStore } from "@/lib/editor/store";
@@ -36,6 +41,7 @@ export function EditorShell({
   billing: BillingStatus;
 }) {
   useEditorShortcuts();
+  useClipboardImagePaste();
   useUnsavedWarning();
   useCustomFonts();
   useBillingSync(billing);
@@ -126,6 +132,63 @@ function useCustomFonts() {
   }, []);
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.tagName === "SELECT" ||
+      target.isContentEditable)
+  );
+}
+
+/**
+ * Handles browser paste events outside text fields. Clipboard images are
+ * converted into image layers with their original pixels, while in-app shape
+ * copies still paste through the internal clipboard.
+ */
+function useClipboardImagePaste() {
+  useEffect(() => {
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (state.clipboard && state.clipboard !== previous.clipboard) {
+        noteInternalClipboardCopy();
+      }
+    });
+
+    const onBlur = () => noteWindowBlur();
+    const onPaste = (event: ClipboardEvent) => {
+      if (isEditableTarget(event.target)) return;
+      const data = event.clipboardData;
+      if (!data) return;
+
+      const images = getClipboardImageFiles(data);
+      const state = useEditorStore.getState();
+      const hasInternal = Boolean(
+        state.clipboard && state.clipboard.shapes.length > 0,
+      );
+
+      if (images.length > 0 && !hasFreshInternalClipboard()) {
+        event.preventDefault();
+        void pasteClipboardImages(images);
+        return;
+      }
+
+      if (hasInternal) {
+        event.preventDefault();
+        state.pasteClipboard();
+      }
+    };
+
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("paste", onPaste);
+    };
+  }, []);
+}
+
 /** Warns before closing the tab when the design has unsaved edits. */
 function useUnsavedWarning() {
   useEffect(() => {
@@ -143,13 +206,6 @@ function useUnsavedWarning() {
 
 function useEditorShortcuts() {
   useEffect(() => {
-    const isEditable = (target: EventTarget | null) =>
-      target instanceof HTMLElement &&
-      (target.tagName === "INPUT" ||
-        target.tagName === "TEXTAREA" ||
-        target.tagName === "SELECT" ||
-        target.isContentEditable);
-
     const onKeyDown = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
@@ -166,7 +222,7 @@ function useEditorShortcuts() {
         return;
       }
 
-      if (isEditable(event.target)) return;
+      if (isEditableTarget(event.target)) return;
 
       const state = useEditorStore.getState();
 
@@ -201,14 +257,6 @@ function useEditorShortcuts() {
         if (state.selectedIds.length > 0) {
           event.preventDefault();
           state.cutSelected();
-        }
-        return;
-      }
-
-      if (mod && key === "v") {
-        if (state.clipboard && state.clipboard.shapes.length > 0) {
-          event.preventDefault();
-          state.pasteClipboard();
         }
         return;
       }

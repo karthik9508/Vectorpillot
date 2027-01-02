@@ -74,6 +74,12 @@ Postgres with row-level security.
   fit artboard, actual size, page setup, AI agent and bulk codes
 - Clipboard and ordering shortcuts: `Ctrl/⌘ C/X/V/D`, `Ctrl/⌘ A` select all,
   `Ctrl/⌘ ]` / `[` bring forward / send backward (add `Shift` for front/back)
+- Copy any image from a browser (or screenshot tool) and press `Ctrl/⌘ V` to
+  paste it into the workspace as an editable image layer. Supported PNG, JPEG,
+  WebP, GIF and AVIF images keep their original bytes, pixels, dimensions and
+  transparency when they fit document limits, so the pasted layer looks just
+  like the copy; other formats and oversized copies are converted carefully.
+  Paste works from the custom right-click menu too.
 
 ### Workspace appearance
 
@@ -835,6 +841,7 @@ src/lib/documents/
   pdf.ts                            Dependency-free vector PDF writer
   import.ts                         System file import entry point
   import-image.ts                   Raster images → data URLs
+  clipboard-image.ts                Browser clipboard images → faithful image layers
   import-pdf.ts                     PDF pages → editable layers or PNG fallback (PDF.js)
   pdf-vector.ts                     PDF operator-list interpreter → editor shapes
   import-svg.ts                     SVG parser → editor shapes
@@ -872,7 +879,7 @@ left tool rail to open the in-studio shortcut reference.
 | `Shift` + click        | Add/remove a layer from selection |
 | `T` / `B` / `C` / `V` | Align selection: top / bottom / center / vertical center |
 | `Ctrl/⌘ A`             | Select all layers               |
-| `Ctrl/⌘ C` / `X` / `V` | Copy / cut / paste layers       |
+| `Ctrl/⌘ C` / `X` / `V` | Copy / cut / paste layers or clipboard images |
 | `Ctrl/⌘ D`             | Duplicate selection             |
 | `Ctrl/⌘ ]` / `[`       | Bring forward / send backward   |
 | `Ctrl/⌘ ⇧ ]` / `[`     | Bring to front / send to back   |

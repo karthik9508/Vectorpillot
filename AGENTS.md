@@ -39,7 +39,7 @@ npm run dev       # dev server (also regenerates the Next.js blocks above)
 npm run build     # production build; runs TypeScript checking
 npm run start     # serve the production build (run build first)
 npm run lint      # ESLint flat config
-npm test          # deterministic AI pipeline + PDF import suites
+npm test          # deterministic AI pipeline + PDF import + clipboard suites
 npx tsc --noEmit  # standalone type check
 npm run import:documents -- --email you@example.com  # legacy JSON import
 ```
@@ -51,8 +51,10 @@ caching, telemetry, reviewer parsing, executor apply/undo and comparison with
 between cases that depend on cache state. `tests/pdf-import.test.ts` builds
 synthetic PDFs and checks the PDF operator interpreter and import flow (paths,
 strokes, curves, forms, clipping, text, images/fallback, multi-page and
-artboard sizing). Verify changes with `tsc`, `lint`, `build`, `npm test`, and
-manual/HTTP checks against a dev or production server.
+artboard sizing). `tests/clipboard-image.test.ts` checks MIME sniffing,
+clipboard image extraction and exact-byte data URL preservation. Verify changes
+with `tsc`, `lint`, `build`, `npm test`, and manual/HTTP checks against a dev or
+production server.
 
 ## Routes and auth
 
@@ -203,6 +205,16 @@ manual/HTTP checks against a dev or production server.
   (`T` top, `B` bottom, `C` horizontal center, `V` vertical center) apply to the
   current selection before tool letters; with nothing selected, `T`/`B`/`V`
   still switch tools.
+- Browser clipboard images paste into the workspace through the `paste` event in
+  `editor-shell.tsx` and `src/lib/documents/clipboard-image.ts`. PNG, JPEG,
+  WebP, GIF and AVIF copies keep their exact bytes and natural dimensions when
+  they fit document limits; other formats or oversized copies are decoded and
+  re-encoded through canvas while keeping transparency/quality as high as
+  possible. Pasted images become ordinary undoable `ImageShape` layers selected
+  for immediate move/resize, and text fields keep native paste. In-app shape
+  copy still uses the internal clipboard; switching focus away makes an external
+  clipboard image win, and the context menu Paste action can read system
+  clipboard images via `navigator.clipboard.read()` when supported.
 - The keyboard shortcut reference lives in `src/lib/editor/shortcuts.ts` and
   opens from the **Keyboard shortcuts** button at the bottom of the left tool
   rail (`ShortcutsFlyoutButton` in `tool-rail.tsx`); the right inspector does

@@ -11,9 +11,14 @@ import {
   reportExportDenied,
   transferDraftDesignKey,
 } from "@/lib/billing/actions";
-import { createImageShape } from "@/lib/editor/factories";
+import { createImageShape, nextShapeName } from "@/lib/editor/factories";
 import { useEditorStore } from "@/lib/editor/store";
 import { useToastStore } from "@/lib/ui/toast";
+import {
+  normalizeImageMime,
+  pickClipboardImageMime,
+  readClipboardImage,
+} from "./clipboard-image";
 import {
   exportVectorPilotFile,
   exportPdfPagesFile,
@@ -27,6 +32,30 @@ import type { DocumentSummary, VectorPilotDocument } from "./model";
 
 function toast(message: string, tone: "success" | "error" | "info" = "info") {
   useToastStore.getState().push(message, tone);
+}
+
+/**
+ * The internal shape clipboard lives in memory only, so a browser image copied
+ * in another tab can still compete with it on paste. Track whether the window
+ * lost focus since the last in-app copy to decide which one the user intends.
+ */
+let windowBlurredSinceInternalCopy = true;
+
+export function noteInternalClipboardCopy(): void {
+  windowBlurredSinceInternalCopy = false;
+}
+
+export function noteWindowBlur(): void {
+  windowBlurredSinceInternalCopy = true;
+}
+
+export function hasFreshInternalClipboard(): boolean {
+  const clipboard = useEditorStore.getState().clipboard;
+  return Boolean(
+    clipboard &&
+      clipboard.shapes.length > 0 &&
+      !windowBlurredSinceInternalCopy,
+  );
 }
 
 export function hasUnsavedChanges(): boolean {
@@ -251,6 +280,115 @@ export async function addImageFromSystem(file: File): Promise<boolean> {
     );
     return false;
   }
+}
+
+/**
+ * Adds images copied from the browser clipboard as ordinary image layers.
+ * Original bytes are preserved when the browser provides a supported format
+ * that fits document limits, so pasted pixels look the same as the copy.
+ */
+export async function pasteClipboardImages(files: Blob[]): Promise<boolean> {
+  if (files.length === 0) return false;
+
+  try {
+    const images = [];
+    for (const file of files) {
+      images.push(await readClipboardImage(file));
+    }
+
+    const state = useEditorStore.getState();
+    const artboard = state.artboard;
+    const names = [...state.shapes];
+    const shapes = images.map((image, index) => {
+      const shape = createImageShape(
+        { src: image.dataUrl, width: image.width, height: image.height },
+        artboard,
+        nextShapeName(names, "image"),
+      );
+      names.push(shape);
+
+      if (images.length > 1) {
+        const offset = index * 24;
+        const maxX = Math.max(0, artboard.width - shape.width);
+        const maxY = Math.max(0, artboard.height - shape.height);
+        shape.x = Math.min(maxX, Math.max(0, shape.x + offset));
+        shape.y = Math.min(maxY, Math.max(0, shape.y + offset));
+      }
+
+      return shape;
+    });
+
+    state.checkpoint();
+    state.addShapes(shapes);
+    toast(
+      shapes.length === 1
+        ? `Pasted “${shapes[0].name}”`
+        : `Pasted ${shapes.length} images`,
+      "success",
+    );
+    return true;
+  } catch (error) {
+    toast(
+      error instanceof Error
+        ? error.message
+        : "The copied image could not be pasted.",
+      "error",
+    );
+    return false;
+  }
+}
+
+async function readSystemClipboardImages(): Promise<Blob[]> {
+  if (typeof navigator === "undefined") return [];
+  const clipboard = navigator.clipboard;
+  if (!clipboard || typeof clipboard.read !== "function") return [];
+
+  try {
+    const items = await clipboard.read();
+    const blobs: Blob[] = [];
+    for (const item of items) {
+      const mime = pickClipboardImageMime(item.types);
+      if (!mime) continue;
+      const actualType =
+        item.types.find((type) => normalizeImageMime(type) === mime) ?? mime;
+      try {
+        blobs.push(await item.getType(actualType));
+      } catch {
+        // Try the remaining clipboard items.
+      }
+    }
+    return blobs;
+  } catch {
+    return [];
+  }
+}
+
+/** Paste action used by the custom context menu. */
+export async function pasteFromClipboard(): Promise<boolean> {
+  const state = useEditorStore.getState();
+  const internal = state.clipboard;
+  const hasInternal = Boolean(internal && internal.shapes.length > 0);
+
+  if (hasInternal && !windowBlurredSinceInternalCopy) {
+    state.pasteClipboard();
+    return true;
+  }
+
+  const blobs = await readSystemClipboardImages();
+  if (blobs.length > 0) {
+    return pasteClipboardImages(blobs);
+  }
+
+  if (hasInternal) {
+    useEditorStore.getState().pasteClipboard();
+    return true;
+  }
+
+  toast(
+    "No image found on the clipboard. Copy an image and press Ctrl/⌘ V.",
+    "info",
+  );
+  return false;
 }
 
 /** Routes a chosen file to the image layer or document import pipeline. */

@@ -92,7 +92,7 @@ const SHAPE_TYPES = [
 
 /** Only self-contained raster data URLs may be stored in a document. */
 const IMAGE_DATA_URL = /^data:image\/(?:png|jpe?g|webp|gif|avif);base64,[a-z0-9+/=\s]+$/i;
-const MAX_IMAGE_DATA_URL = 32 * 1024 * 1024;
+export const MAX_IMAGE_DATA_URL = 32 * 1024 * 1024;
 
 /** Freehand strokes are simplified before saving, but still have a cap. */
 const MAX_PATH_NODES = 4000;
